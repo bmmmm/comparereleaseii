@@ -337,6 +337,9 @@ export async function loadLocalRange(
       // diff.srcPrefix in the user's config would otherwise drop every file.
       "--src-prefix=a/",
       "--dst-prefix=b/",
+      // diff.external would hand every file to the user's program instead.
+      // `git show` below runs one only when asked with --ext-diff.
+      "--no-ext-diff",
       "--end-of-options",
       ...(base === EMPTY_TREE ? [EMPTY_TREE, head] : [`${base}...${head}`]),
     ]),

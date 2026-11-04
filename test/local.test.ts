@@ -222,6 +222,30 @@ test("a user's diff prefix setting cannot empty the diff", async (t) => {
   assert.deepEqual((await range.commitFiles!(commit.sha)).map((f) => f.path), ["b.txt"]);
 });
 
+// An external diff driver is a user preference too. With diff.external set,
+// `git diff` handed every file to that program instead of printing a patch,
+// the release came out as "0 files", and a fabricated note passed with exit 0.
+test("a user's external diff driver cannot empty the diff", async (t) => {
+  const repo = await tempDir(t, "crii-local-extdiff-");
+  const git = (...args: string[]) => exec("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  await git("config", "diff.external", "true");
+  await writeFile(join(repo, "a.txt"), "first\n");
+  await git("add", "a.txt");
+  await git("commit", "-q", "-m", "first commit");
+  await git("tag", "v1.0.0");
+  await writeFile(join(repo, "b.txt"), "second\n");
+  await git("add", "b.txt");
+  await git("commit", "-q", "-m", "second commit");
+
+  const range = await loadLocalRange(repo, "v1.0.0", "HEAD");
+  assert.deepEqual(range.files.map((f) => f.path), ["b.txt"]);
+  const [commit] = range.commits;
+  assert.deepEqual((await range.commitFiles!(commit.sha)).map((f) => f.path), ["b.txt"]);
+});
+
 test("assertCloneUrl refuses what git would run instead of clone", () => {
   // `ext::` is a transport helper: git executes the rest. A leading dash is
   // an option, and `--upload-pack=` runs a command too. Neither needs a shell,

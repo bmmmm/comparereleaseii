@@ -3381,8 +3381,14 @@ const MUTANTS: Mutant[] = [
   {
     guard: "a user's diff prefix setting cannot empty the release diff",
     file: "src/sources/local.ts",
-    find: '      "--src-prefix=a/",\n      "--dst-prefix=b/",\n      "--end-of-options",',
-    replace: '      "--end-of-options",',
+    find: '      "--src-prefix=a/",\n      "--dst-prefix=b/",\n      // diff.external',
+    replace: "      // diff.external",
+  },
+  {
+    guard: "a user's external diff driver cannot empty the release diff",
+    file: "src/sources/local.ts",
+    find: '      "--no-ext-diff",\n',
+    replace: "",
   },
   {
     guard: "a user's diff prefix setting cannot empty a commit's diff",
