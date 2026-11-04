@@ -353,10 +353,13 @@ export function pinBumps(files: DiffFile[], ctx: PinContext = {}): PinBump[] {
       return true;
     })
     .sort(
+    // A fixed collation: the bump join answers from the first matching pin,
+    // so a host-locale order (LC_ALL=da_DK puts "aa" after "z") changed the
+    // verdict between two machines on the same diff.
     (a, b) =>
       Number(b.firstParty) - Number(a.firstParty) ||
-      a.file.localeCompare(b.file) ||
-      a.name.localeCompare(b.name),
+      a.file.localeCompare(b.file, "en") ||
+      a.name.localeCompare(b.name, "en"),
   );
 }
 

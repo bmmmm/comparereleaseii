@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { detectBumpClaim, pinBumps } from "../src/pins.ts";
 import type { DiffFile } from "../src/types.ts";
@@ -482,4 +483,42 @@ test("a forge workflow classifies its pins and links none of them", () => {
   assert.equal(pins[0].repo, undefined);
   assert.equal(pins[0].releaseUrl, undefined);
   assert.equal(pins[0].repoUrl, undefined);
+});
+
+// With --judge off the output must not depend on the host. The pin list is
+// sorted by file, and when one pin moves in two files the bump join answers
+// from the first of them — so a collation that follows LC_ALL picked a
+// different file, and with it a different verdict, under a Danish locale
+// ("aa" sorts as "å", after "z") than under an English one. Same diff, same
+// notes: score 100 and exit 0 in one shell, score 20 and exit 1 in the other.
+test("pin order and the bump join do not change with the host locale", () => {
+  const script = `
+    import { pinBumps } from ${JSON.stringify(new URL("../src/pins.ts", import.meta.url).href)};
+    import { parseClaims } from ${JSON.stringify(new URL("../src/claims.ts", import.meta.url).href)};
+    import { resolveBumpClaims } from ${JSON.stringify(new URL("../src/reconcile.ts", import.meta.url).href)};
+    const gomod = (path, from) => ({
+      path, status: "modified", additions: 1, deletions: 1,
+      patch: "@@ -5,1 +5,1 @@\\n-\\tgithub.com/acme/widget " + from + "\\n+\\tgithub.com/acme/widget v3.0.0\\n",
+    });
+    // Two pins in one file: the name tiebreak collates the same way.
+    const pair = {
+      path: "c/go.mod", status: "modified", additions: 2, deletions: 2,
+      patch: "@@ -5,2 +5,2 @@\\n-\\texample.com/aa v1.0.0\\n-\\texample.com/b v1.0.0\\n+\\texample.com/aa v2.0.0\\n+\\texample.com/b v2.0.0\\n",
+    };
+    const pins = pinBumps([gomod("aa/go.mod", "v1.0.0"), gomod("b/go.mod", "v2.5.0"), pair], { repoLabel: "acme/app" });
+    const claims = parseClaims("## Dependencies\\n\\n- Bump github.com/acme/widget to v2.0.0\\n");
+    const [join] = resolveBumpClaims(claims, pins);
+    console.log(JSON.stringify({ pins: pins.map((p) => p.file + " " + p.name), status: join.status }));
+  `;
+  const under = (locale: string) => {
+    const res = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf8",
+      env: { ...process.env, LC_ALL: locale, LANG: locale },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return JSON.parse(res.stdout) as { pins: string[]; status: string };
+  };
+  const english = under("en_US.UTF-8");
+  assert.equal(english.pins.length, 4, "the widget moves to v3.0.0 from two different origins, so both files keep their pin");
+  assert.deepEqual(under("da_DK.UTF-8"), english);
 });

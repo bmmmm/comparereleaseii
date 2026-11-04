@@ -3341,6 +3341,19 @@ const MUTANTS: Mutant[] = [
     find: "!opts.capAnchored &&",
     replace: "true &&",
   },
+  // bughunt-2026-11
+  {
+    guard: "pin order is the same on every host — the file collation ignores LC_ALL",
+    file: "src/pins.ts",
+    find: 'a.file.localeCompare(b.file, "en") ||',
+    replace: "a.file.localeCompare(b.file) ||",
+  },
+  {
+    guard: "pin order is the same on every host — the name collation ignores LC_ALL",
+    file: "src/pins.ts",
+    find: 'a.name.localeCompare(b.name, "en"),',
+    replace: "a.name.localeCompare(b.name),",
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up
