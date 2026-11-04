@@ -3354,6 +3354,18 @@ const MUTANTS: Mutant[] = [
     find: 'a.name.localeCompare(b.name, "en"),',
     replace: "a.name.localeCompare(b.name),",
   },
+  {
+    guard: "a tag shaped like a git option is a revision to git log, never an option",
+    file: "src/sources/local.ts",
+    find: '    "--end-of-options",\n    base ? `${base}..${head}` : head,',
+    replace: "    base ? `${base}..${head}` : head,",
+  },
+  {
+    guard: "a tag shaped like a git option is a revision to git diff, never an option",
+    file: "src/sources/local.ts",
+    find: '      "--end-of-options",\n      ...(base === EMPTY_TREE',
+    replace: "      ...(base === EMPTY_TREE",
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up

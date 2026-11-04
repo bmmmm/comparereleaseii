@@ -4,7 +4,7 @@ import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readdir, writeFile } from "node:fs/promises";
+import { readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assertCloneUrl,
@@ -167,6 +167,35 @@ test("a commit body carrying field separators cannot desync commit parsing", asy
   // the first \x1f still "has a body" but lost everything after it.
   assert.equal(one.body, "body with \x1f and \x1e inside");
   assert.ok(range.commits.every((c) => c.author === "test" && c.sha.length === 40));
+});
+
+// Whoever cuts a release names its tags. `git tag` refuses a leading dash,
+// but update-ref writes one and a clone's `fetch --tags` carries it in. As
+// the base of `<base>..<head>`, a tag named `--output=<path>` was an option
+// to git log and git diff: both wrote to that path, read no range, and the
+// release passed as "0 commits, 0 files".
+test("a tag shaped like a git option is read as a revision, never as an option", async (t) => {
+  const repo = await tempDir(t, "crii-local-dash-");
+  const git = (...args: string[]) => exec("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  await writeFile(join(repo, "a.txt"), "first\n");
+  await git("add", "a.txt");
+  await git("commit", "-q", "-m", "first commit");
+  const sink = join(repo, "sink");
+  await git("update-ref", `refs/tags/--output=${sink}`, "HEAD");
+  await writeFile(join(repo, "b.txt"), "second\n");
+  await git("add", "b.txt");
+  await git("commit", "-q", "-m", "second commit");
+  await git("tag", "v1.1.0");
+
+  const range = await loadLocalRange(repo, `--output=${sink}`, "v1.1.0");
+  assert.deepEqual(range.commits.map((c) => c.subject), ["second commit"]);
+  assert.deepEqual(range.files.map((f) => f.path), ["b.txt"]);
+  for (const written of [`${sink}..v1.1.0`, `${sink}...v1.1.0`]) {
+    await assert.rejects(stat(written), { code: "ENOENT" }, `git wrote ${written}`);
+  }
 });
 
 test("assertCloneUrl refuses what git would run instead of clone", () => {

@@ -109,6 +109,9 @@ async function loadCommits(repo: string, base: string, head: string): Promise<Co
     "-z",
     "--reverse",
     "--format=%H%x1f%an%x1f%ae%x1f%s%x1f%b",
+    // Tags are named by the release: one that starts with a dash would
+    // otherwise be an option (`--output=<path>` writes a file).
+    "--end-of-options",
     base ? `${base}..${head}` : head,
   ]);
   return out
@@ -330,6 +333,7 @@ export async function loadLocalRange(
       "diff",
       "--patch",
       "--no-color",
+      "--end-of-options",
       ...(base === EMPTY_TREE ? [EMPTY_TREE, head] : [`${base}...${head}`]),
     ]),
   ]);
