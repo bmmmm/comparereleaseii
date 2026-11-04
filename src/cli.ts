@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { parseArgs } from "node:util";
+import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { loadLocalRelease, localRepoContext } from "./sources/local.ts";
@@ -412,8 +413,11 @@ async function main(): Promise<number> {
           dir: localPath,
           slug: basename(localPath),
           // Keyed by the repo, not by the argument: every `--local .` would
-          // share one baseline across repos with the same tag names.
-          cacheKey: `local:${resolve(localPath)}`,
+          // share one baseline across repos with the same tag names. Hashed
+          // and up front, because safeSegment folds separators and cuts long
+          // keys; the slug rides along, since snapshots carry fields derived
+          // from it.
+          cacheKey: `local:${createHash("sha256").update(resolve(localPath)).digest("hex").slice(0, 16)}:${basename(localPath)}`,
         })
       : positionals[0]
         ? githubHistory(positionals[0])

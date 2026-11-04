@@ -153,7 +153,10 @@ test("--min-coverage rejects values above 100", async () => {
 // first one's past releases, and its exit code depended on which repo had
 // run before it.
 test("--local . keys the baseline cache by the repo, not by the path as typed", async (t) => {
-  const root = await tempDir(t, "crii-cli-local-key-");
+  // A long parent, too: the key becomes one path segment, and safeSegment
+  // cuts at 120 characters — two repos below it must still not share a key.
+  const root = join(await tempDir(t, "crii-cli-local-key-"), "x".repeat(130));
+  await mkdir(root);
   const makeRepo = async (name: string, ships: (i: number) => string): Promise<string> => {
     const repo = join(root, name);
     await mkdir(repo);

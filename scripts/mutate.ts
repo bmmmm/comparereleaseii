@@ -3369,8 +3369,14 @@ const MUTANTS: Mutant[] = [
   {
     guard: "--local . keys the baseline cache by the repo, not by the path as typed",
     file: "src/cli.ts",
-    find: "cacheKey: `local:${resolve(localPath)}`,",
-    replace: "cacheKey: `local:${localPath}`,",
+    find: '.update(resolve(localPath)).digest("hex")',
+    replace: '.update(localPath).digest("hex")',
+  },
+  {
+    guard: "--local keys the baseline cache by a hash — safeSegment cannot fold two repos together",
+    file: "src/cli.ts",
+    find: 'cacheKey: `local:${createHash("sha256").update(resolve(localPath)).digest("hex").slice(0, 16)}:${basename(localPath)}`,',
+    replace: "cacheKey: `local:${resolve(localPath)}`,",
   },
   {
     guard: "a user's diff prefix setting cannot empty the release diff",
