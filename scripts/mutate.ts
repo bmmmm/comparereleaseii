@@ -3366,6 +3366,12 @@ const MUTANTS: Mutant[] = [
     find: '      "--end-of-options",\n      ...(base === EMPTY_TREE',
     replace: "      ...(base === EMPTY_TREE",
   },
+  {
+    guard: "--local . keys the baseline cache by the repo, not by the path as typed",
+    file: "src/cli.ts",
+    find: "cacheKey: `local:${resolve(localPath)}`,",
+    replace: "cacheKey: `local:${localPath}`,",
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up

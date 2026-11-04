@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { parseArgs } from "node:util";
 import { writeFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, resolve } from "node:path";
 import { loadLocalRelease, localRepoContext } from "./sources/local.ts";
 import { VERSION } from "./paths.ts";
 import { resolveEngines, discoverLocalModels, isLayaModel } from "./judge.ts";
@@ -411,7 +411,9 @@ async function main(): Promise<number> {
       ? cloneHistory({
           dir: localPath,
           slug: basename(localPath),
-          cacheKey: `local:${localPath}`,
+          // Keyed by the repo, not by the argument: every `--local .` would
+          // share one baseline across repos with the same tag names.
+          cacheKey: `local:${resolve(localPath)}`,
         })
       : positionals[0]
         ? githubHistory(positionals[0])

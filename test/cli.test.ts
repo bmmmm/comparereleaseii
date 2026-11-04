@@ -4,7 +4,7 @@ import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -145,4 +145,50 @@ test("--min-coverage rejects values above 100", async () => {
   assert.ok(res, "--min-coverage 150 exited 0");
   assert.equal(res.code, 2, `exit ${res.code}`);
   assert.match(res.stderr ?? "", /percentage 0–100/);
+});
+
+// The baseline's snapshot cache was keyed by the --local argument as typed,
+// so `--local .` — checking the repo you stand in — gave every repo the same
+// key. A second repo with the same tag names was then measured against the
+// first one's past releases, and its exit code depended on which repo had
+// run before it.
+test("--local . keys the baseline cache by the repo, not by the path as typed", async (t) => {
+  const root = await tempDir(t, "crii-cli-local-key-");
+  const makeRepo = async (name: string, ships: (i: number) => string): Promise<string> => {
+    const repo = join(root, name);
+    await mkdir(repo);
+    const git = (args: string[], env?: NodeJS.ProcessEnv) => exec("git", ["-C", repo, ...args], { env });
+    await git(["init", "-q"]);
+    await git(["config", "user.email", "test@example.invalid"]);
+    await git(["config", "user.name", "test"]);
+    const sections = [4, 3, 2, 1, 0].map((i) => `## v1.${i}.0\n\n- Added \`feature${i}\` support\n`);
+    await writeFile(join(repo, "CHANGELOG.md"), `# Changelog\n\n${sections.join("\n")}`);
+    for (let i = 0; i < 5; i++) {
+      await writeFile(join(repo, `f${i}.ts`), `export function ${ships(i)}() {}\n`);
+      await git(["add", "-A"]);
+      // Distinct dates: tags of one second would tie in the release order.
+      const date = `2024-01-0${i + 1}T12:00:00Z`;
+      await git(["commit", "-q", "-m", `release v1.${i}.0`], { ...process.env, GIT_COMMITTER_DATE: date });
+      await git(["tag", `v1.${i}.0`]);
+    }
+    return repo;
+  };
+  // Ships what its notes name, except the last note, which is invented.
+  const honest = await makeRepo("honest", (i) => (i < 4 ? `feature${i}` : "unrelated"));
+  // Never ships what its notes name: notes about code that lives elsewhere.
+  const elsewhere = await makeRepo("elsewhere", (i) => `somethingElse${i}`);
+  const run = (repo: string, cache: string): Promise<number> =>
+    exec(process.execPath, [CLI, "--local", ".", "--judge", "off", "--engine", "off", "--head", "v1.4.0"], {
+      cwd: repo,
+      env: { ...process.env, XDG_CACHE_HOME: cache, NO_COLOR: "1" },
+    }).then(
+      () => 0,
+      (err: { code: number }) => err.code,
+    );
+
+  const alone = await run(honest, join(root, "cache-alone"));
+  const shared = join(root, "cache-shared");
+  const other = await run(elsewhere, shared);
+  assert.notEqual(other, alone, "the two repos must disagree on their own, or this proves nothing");
+  assert.equal(await run(honest, shared), alone, "the other repo's cached history decided this run");
 });
