@@ -81,7 +81,7 @@ function recordingEngine(opts: { failFor?: string } = {}): {
           return '{"summary":"Stub release summary."}';
         }
         if (prompt.startsWith("You are describing what actually shipped")) {
-          const sub = prompt.match(/Subsystem under review: (\S+)/)?.[1] ?? "";
+          const sub = prompt.match(/-----BEGIN UNTRUSTED SUBSYSTEM-----\n(.*)\n/)?.[1] ?? "";
           if (opts.failFor === sub) throw new Error("boom");
           return JSON.stringify({
             findings: [{ kind: "feature", audience: "user", text: `stub finding for ${sub}`, files: [] }],

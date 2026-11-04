@@ -650,7 +650,8 @@ export function buildFindingsPrompt(opts: {
 
 ${TRUST_PREAMBLE}
 
-Subsystem under review: ${opts.subsystem} — showing ${opts.filesShown} of its ${opts.filesTotal} changed files (fixed evidence budget).
+Subsystem under review, named after a directory of the release — showing ${opts.filesShown} of its ${opts.filesTotal} changed files (fixed evidence budget):
+${untrustedBlock("SUBSYSTEM", opts.subsystem)}
 
 Diff:
 ${untrustedBlock("DIFF", hunkBlock)}
