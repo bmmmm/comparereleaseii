@@ -198,6 +198,30 @@ test("a tag shaped like a git option is read as a revision, never as an option",
   }
 });
 
+// Diff prefixes are a user preference. With diff.noprefix the headers read
+// `diff --git x x`, the parse matched none of them, and every release came
+// out as "0 files" — sourceless, so a fabricated note passed with exit 0.
+test("a user's diff prefix setting cannot empty the diff", async (t) => {
+  const repo = await tempDir(t, "crii-local-prefix-");
+  const git = (...args: string[]) => exec("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  await git("config", "diff.noprefix", "true");
+  await writeFile(join(repo, "a.txt"), "first\n");
+  await git("add", "a.txt");
+  await git("commit", "-q", "-m", "first commit");
+  await git("tag", "v1.0.0");
+  await writeFile(join(repo, "b.txt"), "second\n");
+  await git("add", "b.txt");
+  await git("commit", "-q", "-m", "second commit");
+
+  const range = await loadLocalRange(repo, "v1.0.0", "HEAD");
+  assert.deepEqual(range.files.map((f) => f.path), ["b.txt"]);
+  const [commit] = range.commits;
+  assert.deepEqual((await range.commitFiles!(commit.sha)).map((f) => f.path), ["b.txt"]);
+});
+
 test("assertCloneUrl refuses what git would run instead of clone", () => {
   // `ext::` is a transport helper: git executes the rest. A leading dash is
   // an option, and `--upload-pack=` runs a command too. Neither needs a shell,

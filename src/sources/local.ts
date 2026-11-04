@@ -333,6 +333,10 @@ export async function loadLocalRange(
       "diff",
       "--patch",
       "--no-color",
+      // parseUnifiedDiff reads `a/` and `b/`; diff.noprefix or
+      // diff.srcPrefix in the user's config would otherwise drop every file.
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
       "--end-of-options",
       ...(base === EMPTY_TREE ? [EMPTY_TREE, head] : [`${base}...${head}`]),
     ]),
@@ -350,6 +354,8 @@ export async function loadLocalRange(
         "show",
         "--patch",
         "--no-color",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
         "--format=",
         "--diff-merges=first-parent",
         sha,

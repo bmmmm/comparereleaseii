@@ -3372,6 +3372,18 @@ const MUTANTS: Mutant[] = [
     find: "cacheKey: `local:${resolve(localPath)}`,",
     replace: "cacheKey: `local:${localPath}`,",
   },
+  {
+    guard: "a user's diff prefix setting cannot empty the release diff",
+    file: "src/sources/local.ts",
+    find: '      "--src-prefix=a/",\n      "--dst-prefix=b/",\n      "--end-of-options",',
+    replace: '      "--end-of-options",',
+  },
+  {
+    guard: "a user's diff prefix setting cannot empty a commit's diff",
+    file: "src/sources/local.ts",
+    find: '        "--src-prefix=a/",\n        "--dst-prefix=b/",\n        "--format=",',
+    replace: '        "--format=",',
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up
