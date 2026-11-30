@@ -390,16 +390,28 @@ test("a fetch that fails costs freshness, not the cached clone", async (t) => {
   await git("commit", "-q", "-m", "first");
   await git("tag", "1.0.0");
 
-  const clone = join(await tempDir(t, "crii-clone2-"), "app");
+  // As long as a real cache entry's path, which the warning repeats.
+  const clone = join(await tempDir(t, "crii-clone2-"), "https_github.com_example-owner_example-repo-0123abcd");
   await ensureClone(`file://${origin}`, clone);
 
   // Whatever makes the update fail — offline, expired token, a credential
   // helper that cannot write — the clone on disk is still the answer. Before,
   // this took the `git clone` branch and died on a non-empty directory.
   await exec("git", ["-C", clone, "remote", "set-url", "origin", "file:///nonexistent-crii"]);
-  await ensureClone(`file://${origin}`, clone);
+  const lines: string[] = [];
+  const orig = console.error;
+  console.error = (...args: unknown[]) => {
+    lines.push(args.join(" "));
+  };
+  try {
+    await ensureClone(`file://${origin}`, clone);
+  } finally {
+    console.error = orig;
+  }
   const { stdout } = await exec("git", ["-C", clone, "tag", "-l"]);
   assert.match(stdout, /1\.0\.0/, "the cached clone survived and still answers");
+  const warning = lines.find((l) => l.includes("could not update the cached clone")) ?? "";
+  assert.match(warning, /does not appear to be a git repository/, `git's reason, got: ${warning}`);
 });
 
 test("loadLocalRelease skips prerelease tags when picking the base for a stable head", async (t) => {

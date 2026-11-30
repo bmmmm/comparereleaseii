@@ -336,7 +336,7 @@ export async function ensureClone(url: string, dir: string): Promise<void> {
   } catch (err) {
     console.error(
       `warning: could not update the cached clone at ${dir} ` +
-        `(${(err as Error).message.split("\n")[0].slice(0, 120)}) — checking against what is ` +
+        `(${gitReason(err as Error)}) — checking against what is ` +
         "already there. A release published since the last successful fetch will not be found.",
     );
   }
