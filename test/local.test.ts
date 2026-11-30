@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -234,13 +234,43 @@ test("--repo-url checks a forge nobody wrote an API client for", async (t) => {
   assert.ok(!data.baseNotes?.includes("parseToken"), "base notes are the base's section only");
 });
 
-test("the cached clone does not keep one pack per lazy fetch", async (t) => {
-  const { stdout: gitVersion } = await exec("git", ["--version"]);
-  const [, major, minor] = gitVersion.match(/(\d+)\.(\d+)/) ?? [];
-  if (Number(major) * 1000 + Number(minor) < 2053) {
-    t.skip(`${gitVersion.trim()} cannot repack promisor packs geometrically and still auto-gcs`);
-    return;
-  }
+/** git < 2.53 cannot repack promisor packs geometrically; ensureClone leaves those alone. */
+async function skipBelowGit2_53(t: TestContext): Promise<boolean> {
+  const { stdout } = await exec("git", ["--version"]);
+  const [, major, minor] = stdout.match(/(\d+)\.(\d+)/) ?? [];
+  if (Number(major) * 1000 + Number(minor) >= 2053) return false;
+  t.skip(`${stdout.trim()} cannot repack promisor packs geometrically and still auto-gcs`);
+  return true;
+}
+
+/**
+ * Runs every git call of the test — its own and ensureClone's — against
+ * `globalConfig` instead of the user's global and system config: a
+ * `pack.writeBitmaps` or a low `gc.autoPackLimit` there would decide these
+ * tests, not the code under test.
+ */
+async function isolateGitConfig(t: TestContext, globalConfig = ""): Promise<void> {
+  const file = join(await tempDir(t, "crii-gitconfig-"), "gitconfig");
+  await writeFile(file, globalConfig);
+  const saved = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
+  process.env.GIT_CONFIG_GLOBAL = file;
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+}
+
+/**
+ * A cached clone of a 12-commit history after a check diffed all but its
+ * three oldest commits. Each per-commit diff of a blob:none clone downloads
+ * its blobs on demand, and each download is a promisor pack of its own — the
+ * shape a 645-commit check leaves behind 645 times over. The two oldest
+ * revisions of a.txt were never needed, so they are still missing.
+ */
+async function lazyFetchedClone(t: TestContext) {
   const origin = await tempDir(t, "crii-origin-packs-");
   const git = (...args: string[]) => exec("git", ["-C", origin, ...args]);
   await git("init", "-q");
@@ -254,29 +284,50 @@ test("the cached clone does not keep one pack per lazy fetch", async (t) => {
   }
   await git("tag", "1.0.0");
 
-  const clone = join(await tempDir(t, "crii-clone-packs-"), "app");
   const url = `file://${origin}`;
+  const clone = join(await tempDir(t, "crii-clone-packs-"), "app");
+  const inClone = async (...args: string[]) => (await exec("git", ["-C", clone, ...args])).stdout;
   await ensureClone(url, clone);
-  // Each per-commit diff of a blob:none clone downloads its blobs on demand,
-  // and each download is a pack of its own — the shape a 645-commit check
-  // leaves behind 645 times over.
-  const { stdout: shas } = await exec("git", ["-C", clone, "rev-list", "1.0.0"]);
-  const range = await loadLocalRange(clone, EMPTY_TREE, "1.0.0");
-  for (const sha of shas.split("\n").filter(Boolean)) await range.commitFiles(sha);
-  const packs = async () => {
-    const { stdout } = await exec("git", ["-C", clone, "count-objects", "-v"]);
-    return Number(stdout.match(/^packs: (\d+)$/m)?.[1]);
+  const shas = (await inClone("rev-list", "1.0.0")).split("\n").filter(Boolean); // newest first
+  for (const sha of shas.slice(0, -3)) await inClone("show", "--patch", "--format=", sha);
+  return {
+    url,
+    clone,
+    oldest: shas[shas.length - 1],
+    packs: async () => Number((await inClone("count-objects", "-v")).match(/^packs: (\d+)$/m)?.[1]),
+    // --missing=print lists what is absent without fetching it.
+    missing: async () =>
+      (await inClone("rev-list", "--objects", "--all", "--missing=print"))
+        .split("\n")
+        .filter((l) => l.startsWith("?")).length,
   };
-  assert.ok((await packs()) > 10, "the fixture produces one pack per lazy fetch");
+}
 
-  await ensureClone(url, clone);
-  assert.ok((await packs()) <= 2, `packs merged on the next run, got ${await packs()}`);
-  // Still a partial clone: what was merged stays a promisor pack, so blobs
-  // the next check needs are still fetched on demand.
-  const { stdout: fsck } = await exec("git", ["-C", clone, "fsck", "--connectivity-only"]);
-  assert.doesNotMatch(fsck, /missing/);
-  const packDir = await readdir(join(clone, ".git/objects/pack"));
-  assert.ok(packDir.some((f) => f.endsWith(".promisor")), "the merged pack keeps its promisor marker");
+test("the cached clone does not keep one pack per lazy fetch", async (t) => {
+  if (await skipBelowGit2_53(t)) return;
+  await isolateGitConfig(t);
+  const c = await lazyFetchedClone(t);
+  assert.ok((await c.packs()) > 10, "the fixture produces one pack per lazy fetch");
+  const missing = await c.missing();
+  assert.ok(missing > 0, "the fixture leaves blobs for a later check to fetch");
+
+  await ensureClone(c.url, c.clone);
+  assert.ok((await c.packs()) <= 2, `packs merged on the next run, got ${await c.packs()}`);
+  // Still a partial clone. Every pack left is a promisor pack — otherwise the
+  // trees in it point at blobs nobody may fetch and fsck calls them missing —
+  // the repack fetched nothing, and a diff that needs a missing blob still
+  // gets it on demand.
+  const packDir = await readdir(join(c.clone, ".git/objects/pack"));
+  for (const pack of packDir.filter((f) => f.endsWith(".pack"))) {
+    assert.ok(packDir.includes(pack.replace(/\.pack$/, ".promisor")), `${pack} keeps its promisor marker`);
+  }
+  await exec("git", ["-C", c.clone, "fsck", "--no-progress"]);
+  assert.equal(await c.missing(), missing, "the merge downloads nothing");
+  const range = await loadLocalRange(c.clone, EMPTY_TREE, "1.0.0");
+  const [file] = await range.commitFiles(c.oldest);
+  assert.equal(file?.path, "a.txt");
+  assert.match(file?.patch ?? "", /^\+revision 0$/m, "the oldest diff reads a blob that was missing");
+  assert.ok((await c.missing()) < missing, "and fetched it on demand");
 });
 
 test("a fetch that fails costs freshness, not the cached clone", async (t) => {
