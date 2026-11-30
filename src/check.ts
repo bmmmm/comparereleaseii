@@ -345,7 +345,8 @@ export async function analyzeRelease(
   // the whole range takes the place of the anchor and coverage passes' two,
   // whose own prefetches then find nothing missing, and the bump pass's
   // diffs find their blobs already there. Under --no-reverse the range would
-  // bring blobs no pass reads, so each pass still asks for its own commits.
+  // bring blobs no pass reads, so the anchor pass asks for its own commits
+  // and the bump pass before it fetches on demand.
   if (s.reverse) {
     await data.prefetchCommitFiles?.(data.commits.map((c) => c.sha)).catch(() => {});
   }

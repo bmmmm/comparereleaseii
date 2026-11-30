@@ -430,7 +430,8 @@ export async function ensureClone(url: string, dir: string): Promise<void> {
   // 17,728 packs in a month, and every git call in it spent ~0.7 s listing
   // them. The merge runs here, so the packs one check fetches stay until the
   // next check starts (t3code, 645 commits: 424 packs, 3 after a 2 s merge;
-  // 4 from 1 pack, its range prefetched). Going down from the largest pack,
+  // 4 from 1 pack, with the range prefetched and under --no-reverse alike).
+  // Going down from the largest pack,
   // git keeps each pack that holds at least twice the next smaller one; at
   // the first that does not, it rolls that pack and every smaller one up,
   // then takes in each larger pack holding less than twice the rolled-up

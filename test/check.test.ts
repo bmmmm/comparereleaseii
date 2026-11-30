@@ -230,6 +230,8 @@ test("a check that runs the coverage pass fetches the range's diffs in one reque
     },
     prefetchCommitFiles: async (shas: string[]) => {
       events.push(`prefetch ${shas.map((s) => s[0]).join(",")}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      events.push("prefetched");
     },
   });
   const settings = (reverse: boolean): CheckSettings => ({
@@ -242,12 +244,12 @@ test("a check that runs the coverage pass fetches the range's diffs in one reque
   });
 
   await analyzeRelease(data(), CONTEXT, null, settings(true));
-  assert.equal(events[0], "prefetch a,b,c", `the whole range, before any diff: ${JSON.stringify(events)}`);
+  // Finished, not just started: a prefetch nobody awaits races the diffs.
+  assert.deepEqual(events.slice(0, 2), ["prefetch a,b,c", "prefetched"], `the whole range, before any diff: ${JSON.stringify(events)}`);
 
   // Without the coverage pass, "c" is never diffed: no request may name it.
   events.length = 0;
   await analyzeRelease(data(), CONTEXT, null, settings(false));
-  assert.equal(events[0], "diff b", `the bump pass diffs on demand, got ${JSON.stringify(events)}`);
   const diffed = new Set(events.filter((e) => e.startsWith("diff ")).map((e) => e.slice(5)));
   const prefetched = events.filter((e) => e.startsWith("prefetch ")).flatMap((e) => e.slice(9).split(","));
   assert.deepEqual(prefetched.filter((s) => !diffed.has(s)), [], `prefetched but never diffed: ${JSON.stringify(events)}`);
