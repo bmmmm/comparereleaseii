@@ -371,6 +371,122 @@ test("the diffs of the commits a pass is about to read are fetched in one reques
   }
 });
 
+/**
+ * A blob:none clone, without a checkout, of the history `build` commits in
+ * an origin of its own: no blob is local until something reads it. Tag the
+ * end of that history 1.0.0.
+ */
+async function coldClone(t: TestContext, build: (origin: string, git: (...args: string[]) => Promise<string>) => Promise<void>) {
+  const origin = await tempDir(t, "crii-origin-cold-");
+  const git = async (...args: string[]) => (await exec("git", ["-C", origin, ...args])).stdout;
+  await git("init", "-q", "-b", "main");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  await git("config", "uploadpack.allowFilter", "true");
+  await build(origin, git);
+  const clone = join(await tempDir(t, "crii-clone-cold-"), "app");
+  await exec("git", ["clone", "--quiet", "--filter=blob:none", "--no-checkout", `file://${origin}`, clone]);
+  const inClone = async (...args: string[]) => (await exec("git", ["-C", clone, ...args])).stdout;
+  return {
+    clone,
+    /** The commit whose subject is `subject`. */
+    commit: async (subject: string) => (await inClone("log", "--format=%H", "-F", `--grep=${subject}`, "1.0.0")).trim(),
+    packs: async () => Number((await inClone("count-objects", "-v")).match(/^packs: (\d+)$/m)?.[1]),
+  };
+}
+
+/**
+ * Prefetches `shas`, then diffs them: the prefetch is one request, and the
+ * diffs need nothing more. Returns the diffs.
+ */
+async function prefetchedInOneRequest(c: Awaited<ReturnType<typeof coldClone>>, shas: string[]) {
+  const range = await loadLocalRange(c.clone, EMPTY_TREE, "1.0.0");
+  const before = await c.packs();
+  await range.prefetchCommitFiles?.(shas);
+  assert.equal((await c.packs()) - before, 1, "the prefetch is one request");
+  const files = await Promise.all(shas.map((sha) => range.commitFiles(sha)));
+  assert.equal((await c.packs()) - before, 1, "the diffs need nothing else");
+  return files;
+}
+
+test("the prefetch leaves a submodule's commit out of its request", async (t) => {
+  if (await skipBelowGit(t, 45, "cannot ask about a missing object without fetching it")) return;
+  await isolateGitConfig(t);
+  // A gitlink names a commit of another repository. Asked for it, the
+  // server refuses the whole request ("not our ref").
+  const c = await coldClone(t, async (origin, git) => {
+    for (const [i, gitlink] of ["1", "2"].map((d, i) => [i, d.repeat(40)] as const)) {
+      await writeFile(join(origin, "a.txt"), `revision ${i}\n`);
+      await git("add", "a.txt");
+      await git("update-index", "--add", "--cacheinfo", `160000,${gitlink},vendor/lib`);
+      await git("commit", "-q", "-m", `change ${i}`);
+    }
+    await writeFile(join(origin, "a.txt"), "revision 2\n");
+    await git("commit", "-qam", "change 2");
+    await git("tag", "1.0.0");
+  });
+  const files = await prefetchedInOneRequest(c, [await c.commit("change 0"), await c.commit("change 1")]);
+  assert.deepEqual(
+    files.map((f) => f.map((file) => file.path).sort()),
+    [["a.txt", "vendor/lib"], ["a.txt", "vendor/lib"]],
+  );
+});
+
+test("the prefetch reads a merge against its first parent, as the diff does", async (t) => {
+  if (await skipBelowGit(t, 45, "cannot ask about a missing object without fetching it")) return;
+  await isolateGitConfig(t);
+  // Without --diff-merges, `git log --raw` lists no change for a merge.
+  const c = await coldClone(t, async (origin, git) => {
+    const commit = async (subject: string, contents: Record<string, string>) => {
+      for (const [path, text] of Object.entries(contents)) await writeFile(join(origin, path), text);
+      await git("add", ".");
+      await git("commit", "-q", "-m", subject);
+    };
+    await commit("base", { "a.txt": "a 0\n", "b.txt": "b 0\n" });
+    await git("checkout", "-q", "-b", "side");
+    await commit("side", { "b.txt": "b 1\n" });
+    await git("checkout", "-q", "main");
+    await commit("main", { "a.txt": "a 1\n" });
+    await git("merge", "-q", "--no-ff", "-m", "merge side", "side");
+    // Past the merge, so that the range diff reads none of its blobs.
+    await commit("after", { "a.txt": "a 2\n", "b.txt": "b 2\n" });
+    await git("tag", "1.0.0");
+  });
+  const [files] = await prefetchedInOneRequest(c, [await c.commit("merge side")]);
+  assert.deepEqual(files.map((f) => f.path), ["b.txt"]);
+  assert.match(files[0].patch ?? "", /^-b 0\n\+b 1$/m);
+});
+
+test("listing what the prefetch fetches fetches nothing itself", async (t) => {
+  if (await skipBelowGit(t, 45, "cannot ask about a missing object without fetching it")) return;
+  await isolateGitConfig(t);
+  // Rename detection reads both blobs of a candidate pair, and in a partial
+  // clone reading is fetching: one request per commit that renames a file
+  // and changes it, before the prefetch has asked for anything.
+  const lines = (changed: number) =>
+    Array.from({ length: 40 }, (_, i) => (i === changed ? `changed ${i}` : `line ${i}`)).join("\n") + "\n";
+  const c = await coldClone(t, async (origin, git) => {
+    await writeFile(join(origin, "a.txt"), lines(-1));
+    await git("add", ".");
+    await git("commit", "-q", "-m", "add a");
+    for (const [from, to, changed] of [["a", "b", 1], ["b", "c", 2]] as const) {
+      await git("mv", `${from}.txt`, `${to}.txt`);
+      await writeFile(join(origin, `${to}.txt`), lines(changed));
+      await git("commit", "-qam", `rename ${from} to ${to}`);
+    }
+    // Past the renames, so that the range diff reads none of their blobs.
+    await writeFile(join(origin, "c.txt"), lines(3));
+    await git("commit", "-qam", "after");
+    await git("tag", "1.0.0");
+  });
+  const files = await prefetchedInOneRequest(c, [await c.commit("rename a to b"), await c.commit("rename b to c")]);
+  assert.deepEqual(
+    files.map((f) => f.map((file) => `${file.status} ${file.path}`)),
+    [["renamed b.txt"], ["renamed c.txt"]],
+    "the diffs still detect the renames",
+  );
+});
+
 test("a merge that fails warns with git's own reason, and the check goes on", async (t) => {
   if (await skipBelowGit2_53(t)) return;
   await isolateGitConfig(t);
