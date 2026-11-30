@@ -4,6 +4,45 @@ All notable changes to comparereleaseii are documented here. The format follows 
 
 ## Unreleased
 
+### Changed
+
+- **The GitHub Action pins its two steps by commit SHA,** as this repo's
+  own workflows already did: `actions/setup-node` at v7.1.0 and
+  `actions/upload-artifact` at v7.0.2, the commits their `v7` tags point
+  to today. A moved tag no longer changes what runs in a caller's workflow
+  (20b42d4).
+
+### Fixed
+
+- **`watch setup` no longer takes a Laya model as the judge.** A server
+  that listed only Laya had it taken without a question, and beside other
+  models it was offered in the pick list. Laya ranks typed decisions and
+  does not generate text; the pick now leaves it out and, when it is all a
+  server lists, says so and asks for a model name — as a check and
+  `--calibrate` have since 0.15.0 (b1af1c8).
+- **The clone-fallback warning keeps its advice.** When the fallback failed
+  on a blob the server did not send, the warning cut the tool's own message
+  at 200 characters, and with the cache path in it twice that took its end,
+  "delete <dir> to clone again". Only git's own text is capped now
+  (74ac243).
+
+### Development
+
+Nothing here changes what a check reports.
+
+- **AGENTS.md: the clone cache is shared state.** Experiments run on an
+  APFS copy, not in the cache every check reads (21f0d5a).
+- **The prefetch ordering test needs the range fetched, not just
+  requested,** before the first diff; its `--no-reverse` half checks the
+  invariant it states and no more. The comments in `check.ts` and
+  `ensureClone` say what `--no-reverse` does (7dfe1d4).
+- **The pack-count tests run with auto maintenance off,** so a git whose
+  auto maintenance merges promisor packs again cannot pass them in
+  `ensureClone`'s place (de0df35).
+- **Three stale comments corrected:** the PostHog commit's real title in
+  `privacy.ts`, whole-token matching in `types.ts`, the roadmap's release
+  line (6783c2d).
+
 ## 0.15.0 — 2026-11-30
 
 ### Added
