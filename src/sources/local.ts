@@ -25,6 +25,16 @@ function git(repo: string, args: string[]): Promise<string> {
   );
 }
 
+/**
+ * git's own complaint, for a one-line warning. run() puts "git -C <dir>
+ * <subcommand>… failed: " in front of it, and with a cache path that prefix
+ * alone nearly fills the 120 characters the warning used to keep: for the
+ * pingdotgg/t3code cache, all it showed of why a merge failed was "fatal: Incre".
+ */
+function gitReason(err: Error): string {
+  return err.message.replace(/^.*?… failed: /, "").split("\n")[0].slice(0, 200);
+}
+
 /** git's well-known empty tree — the diff base for a repo's first release. */
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
@@ -348,7 +358,7 @@ export async function ensureClone(url: string, dir: string): Promise<void> {
   } catch (err) {
     console.error(
       `warning: could not merge the packs of the cached clone at ${dir} ` +
-        `(${(err as Error).message.split("\n")[0].slice(0, 120)}) — git calls in it stay slower.`,
+        `(${gitReason(err as Error)}) — git calls in it stay slower.`,
     );
   }
 }

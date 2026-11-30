@@ -340,6 +340,45 @@ test("a bitmap setting in the user's git config does not stop the merge", async 
   assert.ok((await c.packs()) <= 2, `packs merged on the next run, got ${await c.packs()}`);
 });
 
+test("a merge that fails warns with git's own reason, and the check goes on", async (t) => {
+  if (await skipBelowGit2_53(t)) return;
+  await isolateGitConfig(t);
+  const c = await lazyFetchedClone(t);
+  // A git that refuses only the repack. The reason outruns any fixed cut that
+  // also has to fit run()'s "git -C <dir> repack… failed: " prefix, and its
+  // end is what proves nothing was cut.
+  const reason =
+    "fatal: simulated refusal standing in for whatever git rejects on the machine of the person running the check [end]";
+  const bin = await tempDir(t, "crii-fake-git-");
+  const realGit = (await exec("sh", ["-c", "command -v git"])).stdout.trim();
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = repack ]; then echo "${reason}" >&2; exit 128; fi\ndone\nexec "${realGit}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  const lines: string[] = [];
+  const orig = console.error;
+  console.error = (...args: unknown[]) => {
+    lines.push(args.join(" "));
+  };
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${bin}:${previousPath}`;
+  try {
+    await ensureClone(c.url, c.clone);
+  } finally {
+    process.env.PATH = previousPath;
+    console.error = orig;
+  }
+  const warnings = lines.filter((l) => l.includes("could not merge the packs"));
+  assert.equal(warnings.length, 1, `one warning, got: ${JSON.stringify(lines)}`);
+  assert.ok(warnings[0].includes(reason), `git's whole reason, got: ${warnings[0]}`);
+  assert.ok((await c.packs()) > 10, "the refused merge left the packs as they were");
+  // The check goes on against the clone as it is.
+  const range = await loadLocalRange(c.clone, EMPTY_TREE, "1.0.0");
+  assert.equal(range.commits.length, 12);
+  assert.equal((await range.commitFiles(c.oldest))[0]?.path, "a.txt");
+});
+
 test("a fetch that fails costs freshness, not the cached clone", async (t) => {
   const origin = await tempDir(t, "crii-origin2-");
   const git = (...args: string[]) => exec("git", ["-C", origin, ...args]);
