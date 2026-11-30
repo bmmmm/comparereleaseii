@@ -337,11 +337,13 @@ export async function ensureClone(url: string, dir: string): Promise<void> {
   // them. A geometric repack rewrites only the packs that break the size
   // progression — next to nothing on a cache kept up this way. Before 2.53
   // git could not repack promisor packs geometrically; those versions still
-  // auto-gc, so they are left alone.
+  // auto-gc, so they are left alone. A geometric repack is incremental, and
+  // git refuses one outright while `pack.writeBitmaps` or
+  // `repack.writeBitmaps` is set in the user's config.
   try {
     const version = (await run("git", ["--version"])).stdout.match(/(\d+)\.(\d+)/);
     if (version && Number(version[1]) * 1000 + Number(version[2]) >= 2053) {
-      await git(dir, ["repack", "-d", "--geometric=2", "--quiet"]);
+      await git(dir, ["repack", "-d", "--geometric=2", "--no-write-bitmap-index", "--quiet"]);
     }
   } catch (err) {
     console.error(

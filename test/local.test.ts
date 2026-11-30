@@ -330,6 +330,16 @@ test("the cached clone does not keep one pack per lazy fetch", async (t) => {
   assert.ok((await c.missing()) < missing, "and fetched it on demand");
 });
 
+test("a bitmap setting in the user's git config does not stop the merge", async (t) => {
+  if (await skipBelowGit2_53(t)) return;
+  // Either key makes git refuse any incremental repack: "Incremental repacks
+  // are incompatible with bitmap indexes".
+  await isolateGitConfig(t, "[pack]\n\twriteBitmaps = true\n[repack]\n\twriteBitmaps = true\n");
+  const c = await lazyFetchedClone(t);
+  await ensureClone(c.url, c.clone);
+  assert.ok((await c.packs()) <= 2, `packs merged on the next run, got ${await c.packs()}`);
+});
+
 test("a fetch that fails costs freshness, not the cached clone", async (t) => {
   const origin = await tempDir(t, "crii-origin2-");
   const git = (...args: string[]) => exec("git", ["-C", origin, ...args]);
