@@ -405,8 +405,12 @@ export async function ensureClone(url: string, dir: string): Promise<void> {
   // own, and git >= 2.54 auto-maintenance (geometric by default) does not
   // count promisor packs, so nothing ever merges them: one cache reached
   // 17,728 packs in a month, and every git call in it spent ~0.7 s listing
-  // them. A geometric repack rewrites only the packs that break the size
-  // progression — next to nothing on a cache kept up this way. Before 2.53
+  // them. The merge runs here, so the packs one check fetches stay until the
+  // next check starts (t3code, 645 commits: 424 packs, 3 after a 2 s merge;
+  // 5 since prefetchBlobs). It rolls the small packs up and leaves the
+  // largest alone until the others hold more than half as many objects;
+  // then it rewrites that one too, in the foreground of that check — 10 s
+  // for the 701,132 objects of the t3code cache's largest pack. Before 2.53
   // git could not repack promisor packs geometrically; those versions still
   // auto-gc, so they are left alone. A geometric repack is incremental, and
   // git refuses one outright while `pack.writeBitmaps` or

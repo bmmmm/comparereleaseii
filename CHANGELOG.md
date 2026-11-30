@@ -80,7 +80,13 @@ All notable changes to comparereleaseii are documented here. The format follows 
   10 minutes. `ensureClone` now runs `git repack -d --geometric=2` after
   its fetch (git ≥ 2.53; older git still auto-gcs): on the real
   nextcloud/desktop cache 3,380 packs became 2 in one 7 s update, and
-  `git rev-parse` went from 0.10 s to under 0.01 s.
+  `git rev-parse` went from 0.10 s to under 0.01 s. The merge runs when the
+  next check starts, so a check still ends with the packs it fetched (see
+  the next entry for how few that now is). It leaves the largest pack alone
+  until the others hold more than half as many objects, then rewrites it
+  too, in the foreground of that check: 10 s for the t3code cache's
+  701,132-object pack. A `pack.writeBitmaps` or `repack.writeBitmaps` in the
+  user's git config no longer makes git refuse the merge.
 - **A check fetches the file contents its per-commit diffs need in one
   request.** The coverage pass diffs every commit of the range, and in a
   `--filter=blob:none` clone each of those diffs fetched its missing blobs
