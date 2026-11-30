@@ -297,7 +297,8 @@ export interface DefaultChange {
   from: string;
   to: string;
   file: string;
-  /** Some claim names the key — by identifier, or as a substring of its text. */
+  /** Some claim names the key — by identifier, or as a whole token of its
+   * text (`namedByClaims`). */
   documented: boolean;
 }
 

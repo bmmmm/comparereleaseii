@@ -4,8 +4,9 @@
 // device identifier, or adds a telemetry switch. The class pingdotgg/t3code
 // belongs to: v0.0.0-alpha.21 hashed `tokens.account_id` from
 // `~/.codex/auth.json` into a PostHog `distinct_id` under a commit titled
-// "anonymous telemetry", and nothing the tool read could say so — the
-// claim check verifies notes, and the notes said nothing.
+// "Add anonymous PostHog telemetry for provider lifecycle events", and
+// nothing the tool read could say so — the claim check verifies notes, and
+// the notes said nothing.
 // Deterministic and never scored, like the rest of the release surface.
 import { fileCategory } from "./metrics.ts";
 import { namedByClaims, TEST_PATH, VENDORED_PATH } from "./substance.ts";
