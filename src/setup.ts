@@ -16,7 +16,7 @@ import { createInterface } from "node:readline/promises";
 import { safeSegment } from "./paths.ts";
 import { commandExists, c } from "./util.ts";
 import { ghApi } from "./sources/github.ts";
-import { discoverLocalModels } from "./judge.ts";
+import { discoverLocalModels, isLayaModel } from "./judge.ts";
 import { localServerKey } from "./env.ts";
 import { calibrateModels, gateCalibration, printCalibration, loadReference } from "./calibrate.ts";
 import { runNotify } from "./util.ts";
@@ -420,7 +420,7 @@ function cancelled(): number {
  * Model pick + calibration gate for an OpenAI-compatible server. Returns an
  * exit code to bubble up (cancel), or undefined to continue the flow.
  */
-async function configureLocalJudge(
+export async function configureLocalJudge(
   config: WatchConfig,
   openaiUrl: string,
   ask: (q: string, def: string) => Promise<string | null>,
@@ -428,21 +428,28 @@ async function configureLocalJudge(
 ): Promise<number | undefined> {
   config.defaults!.openaiUrl = openaiUrl;
   const found = await discoverLocalModels(openaiUrl);
+  const listed = found && !found.authRequired ? found.models : [];
+  // Laya ranks typed decisions and generates no text, so it is never offered
+  // as the judge — the same rule check and --calibrate follow.
+  const models = listed.filter((id) => !isLayaModel(id));
   let model: string | undefined;
-  if (found && !found.authRequired && found.models.length === 1) {
-    model = found.models[0];
-    console.error(`One model on the server: ${model}.`);
-  } else if (found && !found.authRequired && found.models.length > 1 && found.models.length <= 30) {
+  if (models.length === 1) {
+    model = models[0];
+    console.error(`One ${listed.length > 1 ? "text-generating " : ""}model on the server: ${model}.`);
+  } else if (models.length > 1 && models.length <= 30) {
     console.error("\nModels on the server:\n");
-    found.models.forEach((m, i) => console.error(`  ${i + 1}  ${m}`));
+    models.forEach((m, i) => console.error(`  ${i + 1}  ${m}`));
     while (!model) {
-      const pick = await ask(`Which model judges? (1-${found.models.length})`, "1");
+      const pick = await ask(`Which model judges? (1-${models.length})`, "1");
       if (pick === null) return cancelled();
       const n = Number(pick);
-      if (Number.isInteger(n) && n >= 1 && n <= found.models.length) model = found.models[n - 1];
-      else console.error(`Expected a number 1-${found.models.length}.`);
+      if (Number.isInteger(n) && n >= 1 && n <= models.length) model = models[n - 1];
+      else console.error(`Expected a number 1-${models.length}.`);
     }
   } else {
+    if (listed.length && !models.length) {
+      console.error("The server lists only Laya, a typed-decision model that cannot judge release notes.");
+    }
     while (!model) {
       const name = await ask(`Model name on ${openaiUrl}`, "");
       if (name === null) return cancelled();

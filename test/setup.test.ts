@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   applyJudgeChoice,
+  configureLocalJudge,
   cronLine,
   expandHome,
   judgeOptions,
@@ -12,7 +13,7 @@ import {
   launchdRunner,
   scheduleSpec,
 } from "../src/setup.ts";
-import type { WatchRepoConfig } from "../src/watch-state.ts";
+import type { WatchConfig, WatchRepoConfig } from "../src/watch-state.ts";
 
 test("scheduleSpec: hours, minutes and daily; nonsense and sub-5m refused", () => {
   assert.deepEqual(scheduleSpec("6h"), { seconds: 21_600, cron: "17 */6 * * *" });
@@ -163,4 +164,48 @@ test("judgeOptions: an empty ANTHROPIC_API_KEY or OPENAI_BASE_URL offers nothing
     env: { ANTHROPIC_API_KEY: "", OPENAI_BASE_URL: "" },
   });
   assert.deepEqual(opts.map((o) => o.engine), ["off"]);
+});
+
+test("watch setup never picks Laya as the judge, alone or beside other models", async (t) => {
+  const messages: string[] = [];
+  t.mock.method(console, "error", (message: string) => messages.push(message));
+  let models: string[] = [];
+  t.mock.method(globalThis, "fetch", async () => Response.json({ data: models.map((id) => ({ id })) }));
+  const pick = async (listed: string[], answers: Record<string, string>) => {
+    models = listed;
+    const asked: string[] = [];
+    const config: WatchConfig = { repos: [], defaults: {} };
+    const code = await configureLocalJudge(
+      config,
+      "http://x/v1",
+      async (q) => {
+        asked.push(q);
+        const key = Object.keys(answers).find((k) => q.startsWith(k));
+        return key === undefined ? null : answers[key]!;
+      },
+      (s) => s === "y",
+    );
+    assert.equal(code, undefined, `cancelled after ${JSON.stringify(asked)}`);
+    return { model: config.defaults!.model, asked };
+  };
+  const calibration = { "Run the calibration gate": "n" };
+
+  // Laya beside one generative model: that model, without a pick prompt.
+  let r = await pick(["laya-multilingual", "qwen3:8b"], calibration);
+  assert.equal(r.model, "qwen3:8b");
+  assert.ok(!r.asked.some((q) => q.startsWith("Which model")), "one candidate needs no pick");
+  assert.ok(messages.some((m) => m.includes("One text-generating model on the server: qwen3:8b")));
+
+  // Laya among several: the pick list leaves it out and numbers the rest.
+  messages.length = 0;
+  r = await pick(["aac6fef/laya-multilingual-mlx", "gemma3", "qwen3:8b"], { ...calibration, "Which model": "2" });
+  assert.equal(r.model, "qwen3:8b");
+  assert.ok(r.asked.includes("Which model judges? (1-2)"));
+  assert.ok(messages.every((m) => !m.includes("laya")));
+
+  // Laya alone: said so, and the name is asked for instead of taken.
+  messages.length = 0;
+  r = await pick(["laya-multilingual"], { ...calibration, "Model name": "qwen3:8b" });
+  assert.equal(r.model, "qwen3:8b");
+  assert.ok(messages.some((m) => /only Laya.*cannot judge/.test(m)));
 });
