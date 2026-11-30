@@ -31,14 +31,15 @@ function git(repo: string, args: string[]): Promise<string> {
  * alone nearly fills the 120 characters the warning used to keep: for the
  * pingdotgg/t3code cache, all it showed of why a merge failed was "fatal: Incre".
  * git wraps a long message over lines ("…bitmap indexes.  Use\n
- * --no-write-bitmap-index or…"), so the lines are joined, not cut.
+ * --no-write-bitmap-index or…"), so the lines are joined, not cut. Only
+ * git's own text is capped: a message without run()'s prefix is this tool's
+ * (git()'s partial-clone advice runs to ~350 characters with a cache path in
+ * it twice), and it ends in what to do about it.
  */
 export function gitReason(err: Error): string {
-  return err.message
-    .replace(/^.*?… failed: /, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 200);
+  const fromGit = /^.*?… failed: /.test(err.message);
+  const reason = err.message.replace(/^.*?… failed: /, "").replace(/\s+/g, " ").trim();
+  return fromGit ? reason.slice(0, 200) : reason;
 }
 
 /** git's well-known empty tree — the diff base for a repo's first release. */

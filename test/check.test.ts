@@ -17,6 +17,7 @@ import {
 import { cloneHistory } from "../src/history.ts";
 import type { ForgeListing } from "../src/sources/forge.ts";
 import type { DiffFile, ReleaseData, RepoContext } from "../src/types.ts";
+import { loadLocalRange } from "../src/sources/local.ts";
 import { run } from "../src/util.ts";
 
 const exec = promisify(execFile);
@@ -171,6 +172,38 @@ test("truncation fallback failing shows git's whole reason, not run()'s wrapping
   const warning = data.warnings.find((w) => w.startsWith("Partial-clone fallback failed")) ?? "";
   assert.ok(warning.includes(reason.join(" ")), `git's whole reason, got: ${warning}`);
   assert.ok(!warning.includes("… failed:"), `git's reason, not run()'s wrapping: ${warning}`);
+});
+
+test("truncation fallback failing on a missing blob keeps the advice to delete the clone", async (t) => {
+  // git()'s own message for a promisor fetch that failed names the cache dir
+  // twice and ends in what to do; with a long cache path it is well over the
+  // 200 characters git's text is capped at, and the cap took the advice.
+  const bin = await tempDir(t, "crii-fake-git-");
+  await writeFile(join(bin, "git"), '#!/bin/sh\necho "fatal: could not fetch 1234abcd from promisor remote" >&2\nexit 128\n', {
+    mode: 0o755,
+  });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  t.after(() => {
+    process.env.PATH = path;
+  });
+  const dir = join(bin, "a-cache-directory-whose-path-is-as-long-as-a-real-xdg-cache-path", "https_github.com_o_r-0123abcd");
+  const truncated = releaseData();
+  truncated.truncated = true;
+  const { data } = await loadGithubReleaseData(
+    "o/r",
+    {},
+    {
+      loadGithubRelease: async () => truncated,
+      fetchGithubContext: async () => CONTEXT,
+      cloneDirFor: async () => dir,
+      ensureClone: async () => {},
+      loadLocalRange,
+    },
+  );
+  const warning = data.warnings.find((w) => w.startsWith("Partial-clone fallback failed")) ?? "";
+  assert.ok(warning.length > 200 + "Partial-clone fallback failed: ".length, `the case needs a long message: ${warning}`);
+  assert.ok(warning.endsWith(`delete ${dir} to clone again.`), `the advice survives: ${warning}`);
 });
 
 test("a check that runs the coverage pass fetches the range's diffs in one request, before any pass diffs", async () => {
