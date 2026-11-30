@@ -372,16 +372,20 @@ test("a merge that fails warns with git's own reason, and the check goes on", as
   if (await skipBelowGit2_53(t)) return;
   await isolateGitConfig(t);
   const c = await lazyFetchedClone(t);
-  // A git that refuses only the repack. The reason outruns any fixed cut that
-  // also has to fit run()'s "git -C <dir> repack… failed: " prefix, and its
-  // end is what proves nothing was cut.
-  const reason =
-    "fatal: simulated refusal standing in for whatever git rejects on the machine of the person running the check [end]";
+  // A git that refuses only the repack, wrapping its reason over two lines as
+  // git does. The reason outruns any fixed cut that also has to fit run()'s
+  // "git -C <dir> repack… failed: " prefix, and its end is what proves
+  // nothing was cut.
+  const reason = [
+    "fatal: simulated refusal standing in for whatever git rejects on the machine",
+    "of the person running the check [end]",
+  ];
   const bin = await tempDir(t, "crii-fake-git-");
   const realGit = (await exec("sh", ["-c", "command -v git"])).stdout.trim();
+  const refuse = reason.map((line) => `echo "${line}" >&2; `).join("");
   await writeFile(
     join(bin, "git"),
-    `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = repack ]; then echo "${reason}" >&2; exit 128; fi\ndone\nexec "${realGit}" "$@"\n`,
+    `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = repack ]; then ${refuse}exit 128; fi\ndone\nexec "${realGit}" "$@"\n`,
     { mode: 0o755 },
   );
   const lines: string[] = [];
@@ -399,7 +403,8 @@ test("a merge that fails warns with git's own reason, and the check goes on", as
   }
   const warnings = lines.filter((l) => l.includes("could not merge the packs"));
   assert.equal(warnings.length, 1, `one warning, got: ${JSON.stringify(lines)}`);
-  assert.ok(warnings[0].includes(reason), `git's whole reason, got: ${warnings[0]}`);
+  assert.ok(warnings[0].includes(reason.join(" ")), `git's whole reason, got: ${warnings[0]}`);
+  assert.ok(!warnings[0].includes("… failed:"), `git's reason, not run()'s wrapping: ${warnings[0]}`);
   assert.ok((await c.packs()) > 10, "the refused merge left the packs as they were");
   // The check goes on against the clone as it is.
   const range = await loadLocalRange(c.clone, EMPTY_TREE, "1.0.0");
