@@ -173,6 +173,53 @@ test("truncation fallback failing shows git's whole reason, not run()'s wrapping
   assert.ok(!warning.includes("… failed:"), `git's reason, not run()'s wrapping: ${warning}`);
 });
 
+test("a check that runs the coverage pass fetches the range's diffs in one request, before any pass diffs", async () => {
+  // A partial clone fetches each commit's blobs on its first diff unless a
+  // pass names its commits up front. The bump pass diffs the commit its
+  // unmatched bump claim anchors to, the anchor pass the anchored ones, the
+  // coverage pass all of them.
+  const sha = (c: string) => c.repeat(40);
+  const commits = [
+    { sha: sha("a"), subject: "Fix the cache (#7)", body: "", author: "dev", prNumbers: [7] },
+    { sha: sha("b"), subject: "Bump golang.org/x/text from 0.1.0 to 0.2.0 (#5)", body: "", author: "dev", prNumbers: [5] },
+    { sha: sha("c"), subject: "Unrelated", body: "", author: "dev", prNumbers: [] },
+  ];
+  const file = { path: "src/cache.ts", status: "modified", additions: 1, deletions: 0, patch: "@@ -1 +1,2 @@\n+cache\n" };
+  const events: string[] = [];
+  const data = (): ReleaseData => ({
+    ...releaseData(),
+    notes: "- Fix the cache (#7)\n- Bump golang.org/x/text from 0.1.0 to 0.2.0 (#5)\n",
+    commits,
+    files: [file],
+    commitFiles: async (s: string) => {
+      events.push(`diff ${s[0]}`);
+      return [file];
+    },
+    prefetchCommitFiles: async (shas: string[]) => {
+      events.push(`prefetch ${shas.map((s) => s[0]).join(",")}`);
+    },
+  });
+  const settings = (reverse: boolean): CheckSettings => ({
+    judgeMode: "off",
+    engine: null,
+    escalateEngine: null,
+    concurrency: 2,
+    reverse,
+    baseline: 0,
+  });
+
+  await analyzeRelease(data(), CONTEXT, null, settings(true));
+  assert.equal(events[0], "prefetch a,b,c", `the whole range, before any diff: ${JSON.stringify(events)}`);
+
+  // Without the coverage pass, "c" is never diffed: no request may name it.
+  events.length = 0;
+  await analyzeRelease(data(), CONTEXT, null, settings(false));
+  assert.equal(events[0], "diff b", `the bump pass diffs on demand, got ${JSON.stringify(events)}`);
+  const diffed = new Set(events.filter((e) => e.startsWith("diff ")).map((e) => e.slice(5)));
+  const prefetched = events.filter((e) => e.startsWith("prefetch ")).flatMap((e) => e.slice(9).split(","));
+  assert.deepEqual(prefetched.filter((s) => !diffed.has(s)), [], `prefetched but never diffed: ${JSON.stringify(events)}`);
+});
+
 /** A two-release repo with tags and a CHANGELOG — a stand-in for any forge clone. */
 async function taggedRepo(): Promise<string> {
   const repo = await tempDir({ after }, "crii-forge-");

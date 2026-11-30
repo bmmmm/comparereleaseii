@@ -340,6 +340,15 @@ export async function analyzeRelease(
     origin: link ? new URL(link.base).origin : undefined,
     linkStyle: link?.style,
   });
+  // The coverage pass diffs every commit of the range; the bump and anchor
+  // passes before it diff some of them. When it will run, one request for
+  // the whole range takes the place of the anchor and coverage passes' two,
+  // whose own prefetches then find nothing missing, and the bump pass's
+  // diffs find their blobs already there. Under --no-reverse the range would
+  // bring blobs no pass reads, so each pass still asks for its own commits.
+  if (s.reverse) {
+    await data.prefetchCommitFiles?.(data.commits.map((c) => c.sha)).catch(() => {});
+  }
   const bumps = await resolveBumps(data, claims, pins, s.concurrency);
   const bumpAnchors = new Map(
     bumps.filter((b) => b.observed).map((b) => [claims[b.claim].id, b]),

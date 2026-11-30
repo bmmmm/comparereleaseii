@@ -92,22 +92,28 @@ All notable changes to comparereleaseii are documented here. The format follows 
   for the t3code cache's 701,132-object pack. A `pack.writeBitmaps` or
   `repack.writeBitmaps` in the user's git config no longer makes git refuse
   the merge.
-- **The anchor and coverage passes fetch the file contents their per-commit
-  diffs need in one request each.** The coverage pass diffs every commit of
-  the range, and in a `--filter=blob:none` clone each of those diffs fetched
-  its missing blobs on demand: one `git fetch`, `index-pack` and promisor
-  pack per commit. Before the anchor pass and the coverage pass diff their
-  commits, the local source now lists the blobs those commits' changes read
-  (`git log --stdin --no-walk --raw`), asks which are missing without
-  fetching them (`--no-lazy-fetch`, git ≥ 2.45) and fetches those at once;
-  with `--no-reverse` only the anchored commits' blobs come.
+- **A check fetches the file contents its per-commit diffs need up front, in
+  one request.** The coverage pass diffs every commit of the range, and in a
+  `--filter=blob:none` clone each of those diffs fetched its missing blobs
+  on demand: one `git fetch`, `index-pack` and promisor pack per commit.
+  Before any pass diffs a commit, the local source now lists the blobs the
+  range's changes read (`git log --stdin --no-walk --raw`), asks which are
+  missing without fetching them (`--no-lazy-fetch`, git ≥ 2.45) and fetches
+  those at once; with `--no-reverse`, where no pass diffs the whole range,
+  the anchor pass asks for its anchored commits' blobs alone.
   pingdotgg/t3code, 645 commits, `--judge off --engine off --no-findings
-  --no-expand`, a clone lacking all 2,591 blobs the diffs read, git 2.56.1:
-  57–59 s → 21.1–21.5 s wall, 65–66 s → 15.1–15.5 s CPU, 424–426 → 6 packs
-  at the end of the check (two runs each); with `--no-reverse` 15 → 5 packs,
-  13–14 s either way, and the same 1,243 blobs left unfetched. Reports
-  byte-identical in both modes. Best effort: with an older git, or if a
-  request fails, the diffs fetch on demand as before.
+  --no-expand`, a clone lacking all 2,591 blobs the diffs read, git 2.56.1,
+  with one request each for the anchor and the coverage pass: 57–59 s →
+  21.1–21.5 s wall, 65–66 s → 15.1–15.5 s CPU, 424–426 → 6 packs at the end
+  of the check (two runs each); with `--no-reverse` 15 → 5 packs, 13–14 s
+  either way, and the same 1,243 blobs left unfetched. One request for the
+  whole range in their place then took the same check from a clone in one
+  pack from 4 fetches to 3 and from 5 packs to 4; its fetching (trace2) went
+  from 6.7–6.9 s to 4.5–5.1 s, the check from 22.4–25.4 s to 19.5–20.0 s
+  wall at 16.8–17.5 s CPU either way, and `--no-reverse` stayed at 3 fetches
+  and 4 packs (two runs each). Reports byte-identical in both modes. Best
+  effort: with an older git, or if a request fails, the diffs fetch on
+  demand as before.
 - **The claude-cli judge no longer burns CPU indexing the temp dir.** Each
   `claude -p` ran with the shared system temp dir as its cwd, and claude
   indexes its cwd at start (`rg --files --hidden`): with 240k files there,
