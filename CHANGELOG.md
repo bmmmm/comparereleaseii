@@ -9,7 +9,8 @@ All notable changes to comparereleaseii are documented here. The format follows 
 - **The GitHub Action pins its two steps by commit SHA,** as this repo's
   own workflows already did: `actions/setup-node` at v7.1.0 and
   `actions/upload-artifact` at v7.0.2, the commits their `v7` tags point
-  to today. A moved tag no longer changes what runs in a caller's workflow
+  to today. A moved `v7` tag no longer changes the code of those two steps
+  in a caller's workflow; Node itself still follows `node-version: 24`
   (20b42d4).
 
 ### Fixed
@@ -17,14 +18,14 @@ All notable changes to comparereleaseii are documented here. The format follows 
 - **`watch setup` no longer takes a Laya model as the judge.** A server
   that listed only Laya had it taken without a question, and beside other
   models it was offered in the pick list. Laya ranks typed decisions and
-  does not generate text; the pick now leaves it out and, when it is all a
-  server lists, says so and asks for a model name — as a check and
-  `--calibrate` have since 0.15.0 (b1af1c8).
+  does not generate text; the pick now leaves it out, and when it is all a
+  server lists, setup says so and asks for another model's name, refusing
+  Laya's — as a check and `--calibrate` have since 0.15.0 (b1af1c8, 181139d).
 - **The clone-fallback warning keeps its advice.** When the fallback failed
   on a blob the server did not send, the warning cut the tool's own message
   at 200 characters, and with the cache path in it twice that took its end,
-  "delete <dir> to clone again". Only git's own text is capped now
-  (74ac243).
+  "delete <dir> to clone again". Only git's own text is capped now, there
+  and in the clone's fetch and merge warnings (74ac243, 181139d).
 
 ### Development
 

@@ -85,11 +85,11 @@ watch mode).
   edit.
 - **The clone cache is shared state, not a scratch repo.** Every check, and
   every job that runs one on this machine, reads the `--filter=blob:none`
-  clones in the XDG cache (`<cache>/comparereleaseii/clones`). Each blob a git
-  command there fetches on demand lands in a promisor pack of its own, and
+  clones in the XDG cache (`<cache>/comparereleaseii/clones`). Each on-demand
+  fetch a git command there triggers lands in a promisor pack of its own, and
   only the next check's `ensureClone` merges them. One overnight session of
   whole-history `git log -S` searches and `--local` runs over old ranges left
-  ~14,600 packs there, and every git call of the checks after it spent
+  ~14,600 packs in one clone; at 17,728 packs every git call there spent
   ~0.7 s listing them. Experiment on a copy — `cp -c -R <clone> <scratch>` on
   macOS is an APFS clone and costs no space — and point `--local` or
   `git -C` at the copy.
