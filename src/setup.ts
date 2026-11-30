@@ -453,8 +453,9 @@ export async function configureLocalJudge(
     while (!model) {
       const name = await ask(`Model name on ${openaiUrl}`, "");
       if (name === null) return cancelled();
-      if (name) model = name;
-      else console.error("A local judge needs a model name — the server did not list any.");
+      if (name && isLayaModel(name)) console.error("Laya generates no text and cannot judge — name another model.");
+      else if (name) model = name;
+      else console.error(`A local judge needs a model name${listed.length ? "." : " — the server did not list any."}`);
     }
   }
   config.defaults!.model = model;

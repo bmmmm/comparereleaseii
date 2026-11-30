@@ -171,7 +171,7 @@ test("watch setup never picks Laya as the judge, alone or beside other models", 
   t.mock.method(console, "error", (message: string) => messages.push(message));
   let models: string[] = [];
   t.mock.method(globalThis, "fetch", async () => Response.json({ data: models.map((id) => ({ id })) }));
-  const pick = async (listed: string[], answers: Record<string, string>) => {
+  const pick = async (listed: string[], answers: Record<string, string | string[]>) => {
     models = listed;
     const asked: string[] = [];
     const config: WatchConfig = { repos: [], defaults: {} };
@@ -181,7 +181,9 @@ test("watch setup never picks Laya as the judge, alone or beside other models", 
       async (q) => {
         asked.push(q);
         const key = Object.keys(answers).find((k) => q.startsWith(k));
-        return key === undefined ? null : answers[key]!;
+        if (key === undefined) return null;
+        const answer = answers[key]!;
+        return Array.isArray(answer) ? (answer.shift() ?? null) : answer;
       },
       (s) => s === "y",
     );
@@ -203,9 +205,12 @@ test("watch setup never picks Laya as the judge, alone or beside other models", 
   assert.ok(r.asked.includes("Which model judges? (1-2)"));
   assert.ok(messages.every((m) => !m.includes("laya")));
 
-  // Laya alone: said so, and the name is asked for instead of taken.
+  // Laya alone: said so, and the name is asked for instead of taken — and
+  // typing Laya's name there does not get it in either.
   messages.length = 0;
-  r = await pick(["laya-multilingual"], { ...calibration, "Model name": "qwen3:8b" });
+  r = await pick(["laya-multilingual"], { ...calibration, "Model name": ["laya-multilingual", "", "qwen3:8b"] });
   assert.equal(r.model, "qwen3:8b");
+  assert.equal(r.asked.filter((q) => q.startsWith("Model name")).length, 3);
   assert.ok(messages.some((m) => /only Laya.*cannot judge/.test(m)));
+  assert.ok(messages.every((m) => !m.includes("did not list any")), "the server did list a model");
 });

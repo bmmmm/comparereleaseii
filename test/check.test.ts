@@ -17,7 +17,7 @@ import {
 import { cloneHistory } from "../src/history.ts";
 import type { ForgeListing } from "../src/sources/forge.ts";
 import type { DiffFile, ReleaseData, RepoContext } from "../src/types.ts";
-import { loadLocalRange } from "../src/sources/local.ts";
+import { gitReason, loadLocalRange } from "../src/sources/local.ts";
 import { run } from "../src/util.ts";
 
 const exec = promisify(execFile);
@@ -202,8 +202,14 @@ test("truncation fallback failing on a missing blob keeps the advice to delete t
     },
   );
   const warning = data.warnings.find((w) => w.startsWith("Partial-clone fallback failed")) ?? "";
-  assert.ok(warning.length > 200 + "Partial-clone fallback failed: ".length, `the case needs a long message: ${warning}`);
   assert.ok(warning.endsWith(`delete ${dir} to clone again.`), `the advice survives: ${warning}`);
+  assert.ok(warning.length > 200 + "Partial-clone fallback failed: ".length, `the case needs a long message: ${warning}`);
+});
+
+test("git's own text in a warning is capped, the tool's own is not", () => {
+  const long = "x".repeat(300);
+  assert.equal(gitReason(new Error(`git -C /c fetch --tags… failed: fatal: ${long}`)).length, 200);
+  assert.equal(gitReason(new Error(`The cached clone at /c ${long}`)), `The cached clone at /c ${long}`);
 });
 
 test("a check that runs the coverage pass fetches the range's diffs in one request, before any pass diffs", async () => {
