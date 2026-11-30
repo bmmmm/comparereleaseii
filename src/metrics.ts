@@ -139,8 +139,21 @@ import {
  * now scored worse than a squash-workflow repo for byte-identical notes.
  * The validation table stands: all four rows and the fabricated negative
  * control are bit-identical under --judge off.
+ *
+ * 9 — a Vitest/Jest snapshot (`__snapshots__/`, `X.spec.ts.snap`) is a test,
+ * not source. The generation-2 mechanism again: `TEST_FILE` reaches
+ * `sensitiveCategory`, so a snapshot under an `auth/` directory stops being
+ * auth/crypto. Executed under --judge off: a release whose only undocumented
+ * auth path is such a snapshot, at completeness 0.9, loses its critical
+ * `undocumented-sensitive` and goes 45 questionable → 98 solid. The corpus
+ * moves nothing: 10 of 124 reports carry a reclassified snapshot (5
+ * bitwarden/clients, where the auth one is always covered, and 5 opencloud
+ * web); re-run judge off, those 10 and two opencloud-web releases whose
+ * snapshots already sat under `tests/` keep scores, flags and results
+ * bit-identical. Only the category rollup and the file's sensitive marker
+ * change.
  */
-export const SCORING_GENERATION = 8;
+export const SCORING_GENERATION = 9;
 
 // Woodpecker is spelled both ways: a `.woodpecker/` directory and a single
 // `.woodpecker.yml`/`.yaml`/`.star` file beside it. Only the directory form
@@ -159,14 +172,14 @@ const CI_BUILD =
 const AUTH_CRYPTO =
   /auth|crypto|token(?!i[sz])|password|passwd|secret|session|login|signin|permission|policy|acl|sanitiz|escape|csrf|ssrf|xss|jwt|oauth|sso|2fa|totp|webauthn|vault|key(chain|store)/i;
 const DOC_FILE = /\.(md|markdown|rst|txt|adoc|org)$/i;
-// TODO: `__snapshots__/` is missing from the directory list, so a Vitest/Jest
-// snapshot (`X.spec.ts.snap` — the `$` anchor misses that too) reads as
-// source. Measured for ROADMAP entry 6 and deliberately left: excluding it
-// changes no reported flag, because the snapshot's copy of a CSS custom
-// property cancels a removal instead of adding one. Whoever fixes it justifies
-// it from the category rollup, not from the flag surface.
+// A Vitest/Jest snapshot (`__snapshots__/X.spec.ts.snap`) is test output.
+// Read as source it padded the rollup's source line (opencloud web's
+// design-system snapshots) and, under an `auth/` directory, became
+// auth/crypto — bitwarden's registration-service snapshot. `.snap` counts
+// only after a `.test`/`.spec` name: a bare `.snap` is Ubuntu snap packaging
+// or a Rust insta snapshot, neither of which this pattern has measured.
 const TEST_FILE =
-  /(^|\/)([\w-]*tests?|__tests__|spec|specs|testdata|fixtures)\/|_test\.[a-z0-9]+$|\.(test|spec)\.[a-z0-9]+$/i;
+  /(^|\/)([\w-]*tests?|__tests__|__snapshots__|spec|specs|testdata|fixtures)\/|_test\.[a-z0-9]+$|\.(test|spec)\.[a-z0-9]+(\.snap)?$/i;
 // SVG is markup, not a picture: it carries <script> and event handlers, and a
 // site that ships one ships code. It belongs nowhere near "benign binary".
 const SITE_METADATA = /(^|\/)(feed|atom|rss|sitemap)\.xml$|\.(rss|atom)$/i;

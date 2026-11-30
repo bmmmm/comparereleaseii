@@ -3225,6 +3225,19 @@ const MUTANTS: Mutant[] = [
     find: "pickBaseRelease(gh, rel.tag, { tagPattern: rc.tagPattern })",
     replace: "pickBaseRelease(gh, rel.tag)",
   },
+  // snapshots are tests
+  {
+    guard: "a __snapshots__/ directory holds tests",
+    file: "src/metrics.ts",
+    find: "|__tests__|__snapshots__|spec|",
+    replace: "|__tests__|spec|",
+  },
+  {
+    guard: "a .snap after a test/spec name is a test",
+    file: "src/metrics.ts",
+    find: "\\.(test|spec)\\.[a-z0-9]+(\\.snap)?$/i;",
+    replace: "\\.(test|spec)\\.[a-z0-9]+$/i;",
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up

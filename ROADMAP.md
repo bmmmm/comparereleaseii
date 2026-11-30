@@ -378,10 +378,13 @@ Plan, results and raw numbers: `git show 2237188` (removed from `docs/` on
   sides. Excluding it moves the fire rate not at all (10/27 → 10/27) and
   makes the reported surface one entry *larger* (removed 54 → 55), because
   the snapshot's copy of that property is currently cancelling a removal
-  that is real. The categorisation gap is genuine — `TEST_FILE` has
-  `__tests__` but not `__snapshots__`, and `X.spec.ts.snap` also slips its
-  `$` anchor — so it is anchored as a TODO at the pattern; whoever fixes it
-  justifies it from the category rollup, because the flag surface does not.
+  that is real. The categorisation gap was genuine — `TEST_FILE` had
+  `__tests__` but not `__snapshots__`, and `X.spec.ts.snap` also slipped its
+  `$` anchor. **Shipped 2026-12-01 (scoring generation 9)**, justified from
+  the category rollup and from `sensitiveCategory`, not from the flag
+  surface: a snapshot under `auth/` was auth/crypto. Re-run judge off, the
+  surface grew by exactly that one removal (`--oc-role-on-surface`, opencloud
+  web v7.2.0).
 
   **A correction to the 2026-08-08 numbers.** The 439/11 and the four
   percentages are not reproducible verbatim, and the raw file the entry

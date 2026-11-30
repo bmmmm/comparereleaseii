@@ -40,7 +40,14 @@ test("sensitiveCategory classifies by priority", () => {
   assert.equal(sensitiveCategory("caddytest/integration/forwardauth_test.go"), null);
   assert.equal(sensitiveCategory("src/auth/session_test.go"), null);
   assert.equal(sensitiveCategory("web/__tests__/login.spec.ts"), null);
-  assert.equal(sensitiveCategory("src/auth/session.go"), "auth/crypto");
+  // A snapshot under auth/ is test output, not auth code (bitwarden clients).
+  assert.equal(
+    sensitiveCategory("apps/web/src/app/auth/registration/__snapshots__/finish.service.spec.ts.snap"),
+    null,
+  );
+  assert.equal(sensitiveCategory("src/auth/session.spec.ts.snap"), null);
+  assert.equal(sensitiveCategory("src/auth/__snapshots__/login-form.html"), null);
+  assert.equal(sensitiveCategory("src/auth/snapshot.ts"), "auth/crypto");
 });
 
 function file(path: string, patch: string): DiffFile {
