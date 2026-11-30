@@ -236,6 +236,68 @@ export async function localRepoContext(repo: string, head: string): Promise<Repo
   }
 }
 
+/**
+ * Fetch in one request every blob the per-commit diffs of `range` will read
+ * that a partial clone does not have yet. Left to themselves those diffs fetch
+ * on demand, one `git fetch`, one `index-pack` and one pack per commit. Best
+ * effort: whatever this misses or fails to get, the diffs still fetch on
+ * demand, as before.
+ */
+async function prefetchBlobs(repo: string, range: string): Promise<void> {
+  try {
+    // --raw names both blobs of every change without reading either; trees
+    // are local in a blob:none clone. --no-renames lists a rename as the
+    // delete and add whose blobs `git show`'s rename detection compares.
+    const raw = await git(repo, [
+      "log",
+      "--raw",
+      "--root",
+      "--no-renames",
+      "--no-abbrev",
+      "--format=",
+      "--diff-merges=first-parent",
+      range,
+    ]);
+    const wanted = new Set<string>();
+    for (const [, oldMode, newMode, oldId, newId] of raw.matchAll(/^:(\d+) (\d+) (\w+) (\w+) /gm)) {
+      // 160000 is a submodule commit, not a blob; all zeros is "no side".
+      if (oldMode !== "160000" && /[^0]/.test(oldId)) wanted.add(oldId);
+      if (newMode !== "160000" && /[^0]/.test(newId)) wanted.add(newId);
+    }
+    if (wanted.size === 0) return;
+    // --no-lazy-fetch: asking about a missing object must not fetch it.
+    const present = await run("git", ["-C", repo, "--no-lazy-fetch", "cat-file", "--batch-check"], {
+      input: [...wanted].join("\n") + "\n",
+    });
+    const missing = present.stdout.split("\n").filter((l) => l.endsWith(" missing"));
+    if (missing.length === 0) return; // every full clone ends here
+    const remotes = await git(repo, ["config", "--get-regexp", "^remote\\..*\\.promisor$"]);
+    const remote = remotes.match(/^remote\.(.+)\.promisor true$/m)?.[1];
+    if (!remote) return;
+    // The request git's own on-demand fetch makes, for all of them at once.
+    await run(
+      "git",
+      [
+        "-C",
+        repo,
+        "-c",
+        "fetch.negotiationAlgorithm=noop",
+        "fetch",
+        remote,
+        "--no-tags",
+        "--no-write-fetch-head",
+        "--recurse-submodules=no",
+        "--filter=blob:none",
+        "--quiet",
+        "--stdin",
+      ],
+      { input: missing.map((l) => l.split(" ")[0]).join("\n") + "\n" },
+    );
+  } catch {
+    // The diffs fetch on demand what is still missing, and report it if that fails.
+  }
+}
+
 /** Commits, diff and per-commit patches for a ref range of a local checkout. */
 export async function loadLocalRange(
   repo: string,
@@ -254,22 +316,21 @@ export async function loadLocalRange(
     ]),
   ]);
   const commitCache = new Map<string, Promise<DiffFile[]>>();
+  let prefetched: Promise<void> | undefined;
   const commitFiles = (sha: string): Promise<DiffFile[]> => {
     let p = commitCache.get(sha);
     if (!p) {
+      prefetched ??= prefetchBlobs(repo, base === EMPTY_TREE ? head : `${base}..${head}`);
       // Plain `git show` prints a combined (`--cc`) diff for a merge commit,
       // which is empty for a clean merge and unparseable for a conflicted one;
       // what the merge brought in is its diff against the first parent — the
       // files the GitHub commit endpoint lists, so both sources answer the
       // same question. `--diff-merges` needs git 2.31 (2021).
-      p = git(repo, [
-        "show",
-        "--patch",
-        "--no-color",
-        "--format=",
-        "--diff-merges=first-parent",
-        sha,
-      ]).then(parseUnifiedDiff);
+      p = prefetched
+        .then(() =>
+          git(repo, ["show", "--patch", "--no-color", "--format=", "--diff-merges=first-parent", sha]),
+        )
+        .then(parseUnifiedDiff);
       commitCache.set(sha, p);
     }
     return p;

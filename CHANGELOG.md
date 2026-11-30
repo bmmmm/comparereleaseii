@@ -81,6 +81,18 @@ All notable changes to comparereleaseii are documented here. The format follows 
   its fetch (git ≥ 2.53; older git still auto-gcs): on the real
   nextcloud/desktop cache 3,380 packs became 2 in one 7 s update, and
   `git rev-parse` went from 0.10 s to under 0.01 s.
+- **A check fetches the file contents its per-commit diffs need in one
+  request.** The coverage pass diffs every commit of the range, and in a
+  `--filter=blob:none` clone each of those diffs fetched its missing blobs
+  on demand: one `git fetch`, `index-pack` and promisor pack per commit.
+  `commitFiles` now first lists the blobs of every change in the range
+  (`git log --raw`), asks which are missing without fetching them
+  (`--no-lazy-fetch`, git ≥ 2.45) and fetches those at once. pingdotgg/t3code,
+  645 commits, a clone lacking all 2,591 blobs the diffs read, two runs
+  each: 57–59 s → 15.7–16.5 s wall, 65–66 s → 15 s CPU, 424–426 → 5 packs at
+  the end of the check, byte-identical `--judge off` reports. Best effort:
+  with an older git, or if that request fails, the diffs fetch on demand as
+  before.
 - **The claude-cli judge no longer burns CPU indexing the temp dir.** Each
   `claude -p` ran with the shared system temp dir as its cwd, and claude
   indexes its cwd at start (`rg --files --hidden`): with 240k files there,

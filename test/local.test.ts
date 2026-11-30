@@ -234,14 +234,18 @@ test("--repo-url checks a forge nobody wrote an API client for", async (t) => {
   assert.ok(!data.baseNotes?.includes("parseToken"), "base notes are the base's section only");
 });
 
-/** git < 2.53 cannot repack promisor packs geometrically; ensureClone leaves those alone. */
-async function skipBelowGit2_53(t: TestContext): Promise<boolean> {
+/** Skips the test on a git older than 2.<minor>, saying what that git cannot do. */
+async function skipBelowGit(t: TestContext, minor: number, cannot: string): Promise<boolean> {
   const { stdout } = await exec("git", ["--version"]);
-  const [, major, minor] = stdout.match(/(\d+)\.(\d+)/) ?? [];
-  if (Number(major) * 1000 + Number(minor) >= 2053) return false;
-  t.skip(`${stdout.trim()} cannot repack promisor packs geometrically and still auto-gcs`);
+  const [, major, actual] = stdout.match(/(\d+)\.(\d+)/) ?? [];
+  if (Number(major) * 1000 + Number(actual) >= 2000 + minor) return false;
+  t.skip(`${stdout.trim()} ${cannot}`);
   return true;
 }
+
+/** git < 2.53 cannot repack promisor packs geometrically; ensureClone leaves those alone. */
+const skipBelowGit2_53 = (t: TestContext) =>
+  skipBelowGit(t, 53, "cannot repack promisor packs geometrically and still auto-gcs");
 
 /**
  * Runs every git call of the test — its own and ensureClone's — against
@@ -264,13 +268,14 @@ async function isolateGitConfig(t: TestContext, globalConfig = ""): Promise<void
 }
 
 /**
- * A cached clone of a 12-commit history after a check diffed all but its
- * three oldest commits. Each per-commit diff of a blob:none clone downloads
- * its blobs on demand, and each download is a promisor pack of its own — the
- * shape a 645-commit check leaves behind 645 times over. The two oldest
- * revisions of a.txt were never needed, so they are still missing.
+ * A cached clone of a 12-commit history after `git show` diffed its `diffed`
+ * newest commits (all but the three oldest by default). Each per-commit diff
+ * of a blob:none clone downloads its blobs on demand, and each download is a
+ * promisor pack of its own — the shape a 645-commit check left behind 645
+ * times over. The two oldest revisions of a.txt were never needed, so they
+ * are still missing.
  */
-async function lazyFetchedClone(t: TestContext) {
+async function lazyFetchedClone(t: TestContext, diffed = 9) {
   const origin = await tempDir(t, "crii-origin-packs-");
   const git = (...args: string[]) => exec("git", ["-C", origin, ...args]);
   await git("init", "-q");
@@ -289,11 +294,13 @@ async function lazyFetchedClone(t: TestContext) {
   const inClone = async (...args: string[]) => (await exec("git", ["-C", clone, ...args])).stdout;
   await ensureClone(url, clone);
   const shas = (await inClone("rev-list", "1.0.0")).split("\n").filter(Boolean); // newest first
-  for (const sha of shas.slice(0, -3)) await inClone("show", "--patch", "--format=", sha);
+  for (const sha of shas.slice(0, diffed)) await inClone("show", "--patch", "--format=", sha);
   return {
     url,
     clone,
     oldest: shas[shas.length - 1],
+    /** The commit that wrote "revision i". */
+    revision: (i: number) => shas[shas.length - 1 - i],
     packs: async () => Number((await inClone("count-objects", "-v")).match(/^packs: (\d+)$/m)?.[1]),
     // --missing=print lists what is absent without fetching it.
     missing: async () =>
@@ -338,6 +345,27 @@ test("a bitmap setting in the user's git config does not stop the merge", async 
   const c = await lazyFetchedClone(t);
   await ensureClone(c.url, c.clone);
   assert.ok((await c.packs()) <= 2, `packs merged on the next run, got ${await c.packs()}`);
+});
+
+test("a range's per-commit diffs fetch the blobs they lack in one request", async (t) => {
+  if (await skipBelowGit(t, 45, "cannot ask about a missing object without fetching it")) return;
+  await isolateGitConfig(t);
+  // From the empty tree, and from the commit that wrote revision 3.
+  for (const base of [-1, 3]) {
+    const at = base < 0 ? "from the empty tree" : `from revision ${base}`;
+    const c = await lazyFetchedClone(t, 0);
+    const range = await loadLocalRange(c.clone, base < 0 ? EMPTY_TREE : c.revision(base), "1.0.0");
+    const before = await c.packs();
+    const files = await Promise.all(range.commits.map((commit) => range.commitFiles(commit.sha)));
+    assert.equal((await c.packs()) - before, 1, `${at}: one request, not one per commit`);
+    // The diffs read revisions `base` to 11, and nothing older comes with them.
+    assert.equal(await c.missing(), Math.max(base, 0), `${at}: what the diffs read, no more`);
+    assert.deepEqual(
+      files.map((f) => Number(f[0]?.patch?.match(/^\+revision (\d+)$/m)?.[1])),
+      Array.from({ length: 11 - base }, (_, i) => base + 1 + i),
+      `${at}: each diff still reads its own commit`,
+    );
+  }
 });
 
 test("a merge that fails warns with git's own reason, and the check goes on", async (t) => {
