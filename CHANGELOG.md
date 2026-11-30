@@ -4,6 +4,8 @@ All notable changes to comparereleaseii are documented here. The format follows 
 
 ## Unreleased
 
+## 0.15.1 — 2026-11-30
+
 ### Changed
 
 - **The GitHub Action pins its two steps by commit SHA:**

@@ -48,7 +48,7 @@ Three ways to run it, the same CLI behind all of them:
   Node ≥ 24 runs the TypeScript directly. For cron jobs:
   `ln -s "$PWD/bin/comparerelease.mjs" ~/.local/bin/comparerelease`.
 - **CI** — the repo doubles as a [GitHub Action](#in-ci--the-github-action):
-  `uses: bmmmm/comparereleaseii@v0.15.0`, nothing to clone.
+  `uses: bmmmm/comparereleaseii@v0.15.1`, nothing to clone.
 
 **Requirements:** Node ≥ 24, `git` (plus an authenticated
 [`gh`](https://cli.github.com) for GitHub repos), and a judge: the
@@ -209,7 +209,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: bmmmm/comparereleaseii@v0.15.0
+      - uses: bmmmm/comparereleaseii@v0.15.1
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
