@@ -254,8 +254,9 @@ async function prefetchBlobs(repo: string, shas: string[]): Promise<void> {
   try {
     // --raw names both blobs of every change without reading either; trees
     // are local in a blob:none clone. --no-walk: these commits, not their
-    // history. --no-renames lists a rename as the delete and add whose blobs
-    // `git show`'s rename detection compares.
+    // history. --no-renames: rename detection fetches the blobs it compares
+    // while listing them; with the flag a rename is listed as a delete and
+    // an add of the same two blobs.
     const { stdout: raw } = await run(
       "git",
       [
@@ -428,13 +429,18 @@ export async function ensureClone(url: string, dir: string): Promise<void> {
   // 17,728 packs in a month, and every git call in it spent ~0.7 s listing
   // them. The merge runs here, so the packs one check fetches stay until the
   // next check starts (t3code, 645 commits: 424 packs, 3 after a 2 s merge;
-  // 5 since prefetchBlobs). It rolls the small packs up and leaves the
-  // largest alone until the others hold more than half as many objects;
-  // then it rewrites that one too, in the foreground of that check — 10 s
-  // for the 701,132 objects of the t3code cache's largest pack. Before 2.53
-  // git could not repack promisor packs geometrically; those versions still
-  // auto-gc, so they are left alone. A geometric repack is incremental, and
-  // git refuses one outright while `pack.writeBitmaps` or
+  // 6 since the diffing passes prefetch). Going down from the largest pack,
+  // git keeps each pack that holds at least twice the next smaller one; at
+  // the first that does not, it rolls that pack and every smaller one up,
+  // then takes in each larger pack holding less than twice the rolled-up
+  // total. So the largest pack is rewritten only once that total passes
+  // half its size: beside 100 objects, 10+10+31 and 1+3+8+20+21 were merged
+  // with it, 10+10+30 and 1+1+50 were not, and 5+15+40 already doubled, so
+  // nothing was merged. That rewrite runs in the foreground of a check —
+  // 10 s for the 701,132 objects of the t3code cache's largest pack. Before
+  // 2.53 git could not repack promisor packs geometrically; those versions
+  // still auto-gc, so they are left alone. A geometric repack is incremental,
+  // and git refuses one outright while `pack.writeBitmaps` or
   // `repack.writeBitmaps` is set in the user's config.
   try {
     const version = (await run("git", ["--version"])).stdout.match(/(\d+)\.(\d+)/);

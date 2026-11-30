@@ -82,16 +82,21 @@ All notable changes to comparereleaseii are documented here. The format follows 
   nextcloud/desktop cache 3,380 packs became 2 in one 7 s update, and
   `git rev-parse` went from 0.10 s to under 0.01 s. The merge runs when the
   next check starts, so a check still ends with the packs it fetched (see
-  the next entry for how few that now is). It leaves the largest pack alone
-  until the others hold more than half as many objects, then rewrites it
-  too, in the foreground of that check: 10 s for the t3code cache's
-  701,132-object pack. A `pack.writeBitmaps` or `repack.writeBitmaps` in the
-  user's git config no longer makes git refuse the merge.
-- **A check fetches the file contents its per-commit diffs need in one
-  request per pass.** The coverage pass diffs every commit of the range,
-  and in a `--filter=blob:none` clone each of those diffs fetched its
-  missing blobs on demand: one `git fetch`, `index-pack` and promisor pack
-  per commit. Before the anchor pass and the coverage pass diff their
+  the next entry for how few that now is). Going down from the largest
+  pack, git keeps each pack holding at least twice the next smaller one,
+  rolls the first that does not up with every smaller pack, and takes in
+  each larger pack holding less than twice that total, so the largest pack
+  is rewritten only once the total passes half its size (beside 100
+  objects: 10+10+31 and 1+3+8+20+21 were merged with it, 10+10+30 and
+  1+1+50 were not). That rewrite runs in the foreground of the check: 10 s
+  for the t3code cache's 701,132-object pack. A `pack.writeBitmaps` or
+  `repack.writeBitmaps` in the user's git config no longer makes git refuse
+  the merge.
+- **The anchor and coverage passes fetch the file contents their per-commit
+  diffs need in one request each.** The coverage pass diffs every commit of
+  the range, and in a `--filter=blob:none` clone each of those diffs
+  fetched its missing blobs on demand: one `git fetch`, `index-pack` and
+  promisor pack per commit. Before the anchor pass and the coverage pass diff their
   commits, the local source now lists the blobs those commits' changes read
   (`git log --stdin --no-walk --raw`), asks which are missing without
   fetching them (`--no-lazy-fetch`, git ≥ 2.45) and fetches those at once;
