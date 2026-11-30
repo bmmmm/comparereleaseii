@@ -862,6 +862,37 @@ test("a repeated line that points into this release is still a claim", async () 
   assert.match(skipped.reasoning, /Carried over verbatim/);
 });
 
+test("each pass that diffs many commits lets the source fetch them ahead, and only those", async () => {
+  // A partial clone fetches a commit's file contents when it is first diffed,
+  // one request per commit, unless the pass says up front which it will read.
+  const anchored: Commit = { sha: "aaaa1111", subject: "Fix the cache (#7)", body: "", author: "dev", prNumbers: [7] };
+  const other: Commit = { sha: "bbbb2222", subject: "Unrelated", body: "", author: "dev", prNumbers: [] };
+  const file = { path: "src/cache.ts", status: "modified", additions: 1, deletions: 0, patch: "@@ -1 +1,2 @@\n+cache\n" };
+  const events: string[] = [];
+  const data = {
+    repoLabel: "t/t", baseRef: "v1", headRef: "v2", notes: "",
+    commits: [anchored, other], files: [file], warnings: [] as string[],
+    commitFiles: async (sha: string) => {
+      events.push(`diff ${sha}`);
+      return [file];
+    },
+    prefetchCommitFiles: async (shas: string[]) => {
+      events.push(`prefetch ${shas.join(",")}`);
+    },
+  };
+  const claims = [claim("Fix the cache (#7)", [7])];
+  const opts = { judgeMode: "off" as const, engine: null, concurrency: 2, maxHunks: 4, maxEvidenceChars: 10000 };
+
+  const results = await verifyClaims(data, claims, opts);
+  assert.equal(events[0], "prefetch aaaa1111", "the anchored commit, before its diff");
+  assert.deepEqual(new Set(events.slice(1)), new Set(["diff aaaa1111"]));
+
+  events.length = 0;
+  await computeCoverage(data, claims, results);
+  assert.equal(events[0], "prefetch aaaa1111,bbbb2222", "every commit, before any diff");
+  assert.deepEqual(new Set(events.slice(1)), new Set(["diff aaaa1111", "diff bbbb2222"]));
+});
+
 test("standing text documents nothing, so it earns no coverage", async () => {
   // The other coverage channel: a commit counts as documented when a claim's
   // content tokens appear in its own diff (cherry-pick workflows lose the PR

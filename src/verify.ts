@@ -265,6 +265,7 @@ async function prefetchAnchorDiffs(
   if (!anchorShas.size) return;
   // Failures surface (or not) exactly where they did before — on the loop's
   // own call; the prefetch itself never kills the run.
+  await data.prefetchCommitFiles?.([...anchorShas]).catch(() => {});
   await pooled([...anchorShas], concurrency, (sha) => data.commitFiles(sha).catch(() => []));
 }
 
@@ -1002,6 +1003,7 @@ export async function computeCoverage(
   );
 
   const unreadableShas = new Set<string>();
+  await data.prefetchCommitFiles?.(data.commits.map((c) => c.sha)).catch(() => {});
   const commitFileLists = await pooled(data.commits, 6, (c) =>
     data.commitFiles(c.sha).catch(() => {
       unreadableShas.add(c.sha);

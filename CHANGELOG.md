@@ -88,17 +88,21 @@ All notable changes to comparereleaseii are documented here. The format follows 
   701,132-object pack. A `pack.writeBitmaps` or `repack.writeBitmaps` in the
   user's git config no longer makes git refuse the merge.
 - **A check fetches the file contents its per-commit diffs need in one
-  request.** The coverage pass diffs every commit of the range, and in a
-  `--filter=blob:none` clone each of those diffs fetched its missing blobs
-  on demand: one `git fetch`, `index-pack` and promisor pack per commit.
-  `commitFiles` now first lists the blobs of every change in the range
-  (`git log --raw`), asks which are missing without fetching them
-  (`--no-lazy-fetch`, git ≥ 2.45) and fetches those at once. pingdotgg/t3code,
-  645 commits, a clone lacking all 2,591 blobs the diffs read, two runs
-  each: 57–59 s → 15.7–16.5 s wall, 65–66 s → 15 s CPU, 424–426 → 5 packs at
-  the end of the check, byte-identical `--judge off` reports. Best effort:
-  with an older git, or if that request fails, the diffs fetch on demand as
-  before.
+  request per pass.** The coverage pass diffs every commit of the range,
+  and in a `--filter=blob:none` clone each of those diffs fetched its
+  missing blobs on demand: one `git fetch`, `index-pack` and promisor pack
+  per commit. Before the anchor pass and the coverage pass diff their
+  commits, the local source now lists the blobs those commits' changes read
+  (`git log --stdin --no-walk --raw`), asks which are missing without
+  fetching them (`--no-lazy-fetch`, git ≥ 2.45) and fetches those at once;
+  with `--no-reverse` only the anchored commits' blobs come. pingdotgg/t3code,
+  645 commits, `--judge off --engine off --no-findings --no-expand`, a clone
+  lacking all 2,591 blobs the diffs read, git 2.56.1: 57–59 s → 21.1–21.5 s
+  wall, 65–66 s → 15.1–15.5 s CPU, 424–426 → 6 packs at the end of the
+  check (two runs each); with `--no-reverse` 15 → 5 packs, 13–14 s either
+  way, and the same 1,243 blobs left unfetched. Reports byte-identical in
+  both modes. Best effort: with an older git, or if a request fails, the
+  diffs fetch on demand as before.
 - **The claude-cli judge no longer burns CPU indexing the temp dir.** Each
   `claude -p` ran with the shared system temp dir as its cwd, and claude
   indexes its cwd at start (`rg --files --hidden`): with 240k files there,

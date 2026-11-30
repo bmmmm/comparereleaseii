@@ -44,6 +44,12 @@ export interface ReleaseData {
   /** Lazily resolve the per-commit diff (cached by the source). */
   commitFiles(sha: string): Promise<DiffFile[]>;
   /**
+   * Get ahead, in as few requests as the source can, what `commitFiles` is
+   * about to need for these commits — a partial clone otherwise fetches each
+   * commit's file contents on its own. Optional, best effort, never rejects.
+   */
+  prefetchCommitFiles?(shas: string[]): Promise<void>;
+  /**
    * Resolve a PR number to its merge/squash commit sha — for repos that
    * squash without a "(#N)" suffix, where message matching finds nothing.
    */

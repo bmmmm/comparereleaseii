@@ -347,22 +347,25 @@ test("a bitmap setting in the user's git config does not stop the merge", async 
   assert.ok((await c.packs()) <= 2, `packs merged on the next run, got ${await c.packs()}`);
 });
 
-test("a range's per-commit diffs fetch the blobs they lack in one request", async (t) => {
+test("the diffs of the commits a pass is about to read are fetched in one request", async (t) => {
   if (await skipBelowGit(t, 45, "cannot ask about a missing object without fetching it")) return;
   await isolateGitConfig(t);
-  // From the empty tree, and from the commit that wrote revision 3.
-  for (const base of [-1, 3]) {
-    const at = base < 0 ? "from the empty tree" : `from revision ${base}`;
+  // All 12 commits, and only those after the one that wrote revision 3.
+  for (const after of [-1, 3]) {
+    const at = after < 0 ? "every commit" : `the commits after revision ${after}`;
     const c = await lazyFetchedClone(t, 0);
-    const range = await loadLocalRange(c.clone, base < 0 ? EMPTY_TREE : c.revision(base), "1.0.0");
+    const range = await loadLocalRange(c.clone, EMPTY_TREE, "1.0.0");
+    const commits = range.commits.slice(after + 1); // oldest first
     const before = await c.packs();
-    const files = await Promise.all(range.commits.map((commit) => range.commitFiles(commit.sha)));
-    assert.equal((await c.packs()) - before, 1, `${at}: one request, not one per commit`);
-    // The diffs read revisions `base` to 11, and nothing older comes with them.
-    assert.equal(await c.missing(), Math.max(base, 0), `${at}: what the diffs read, no more`);
+    await range.prefetchCommitFiles?.(commits.map((commit) => commit.sha));
+    assert.equal((await c.packs()) - before, 1, `${at}: one request`);
+    // Their diffs read revisions `after` to 11, and nothing older comes along.
+    assert.equal(await c.missing(), Math.max(after, 0), `${at}: what their diffs read, no more`);
+    const files = await Promise.all(commits.map((commit) => range.commitFiles(commit.sha)));
+    assert.equal((await c.packs()) - before, 1, `${at}: the diffs need nothing else`);
     assert.deepEqual(
       files.map((f) => Number(f[0]?.patch?.match(/^\+revision (\d+)$/m)?.[1])),
-      Array.from({ length: 11 - base }, (_, i) => base + 1 + i),
+      Array.from({ length: 11 - after }, (_, i) => after + 1 + i),
       `${at}: each diff still reads its own commit`,
     );
   }

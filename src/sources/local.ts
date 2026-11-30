@@ -243,27 +243,36 @@ export async function localRepoContext(repo: string, head: string): Promise<Repo
 }
 
 /**
- * Fetch in one request every blob the per-commit diffs of `range` will read
+ * Fetch in one request every blob the per-commit diffs of `shas` will read
  * that a partial clone does not have yet. Left to themselves those diffs fetch
  * on demand, one `git fetch`, one `index-pack` and one pack per commit. Best
- * effort: whatever this misses or fails to get, the diffs still fetch on
- * demand, as before.
+ * effort, never rejects: whatever this misses or fails to get, the diffs
+ * still fetch on demand, as before.
  */
-async function prefetchBlobs(repo: string, range: string): Promise<void> {
+async function prefetchBlobs(repo: string, shas: string[]): Promise<void> {
+  if (shas.length === 0) return;
   try {
     // --raw names both blobs of every change without reading either; trees
-    // are local in a blob:none clone. --no-renames lists a rename as the
-    // delete and add whose blobs `git show`'s rename detection compares.
-    const raw = await git(repo, [
-      "log",
-      "--raw",
-      "--root",
-      "--no-renames",
-      "--no-abbrev",
-      "--format=",
-      "--diff-merges=first-parent",
-      range,
-    ]);
+    // are local in a blob:none clone. --no-walk: these commits, not their
+    // history. --no-renames lists a rename as the delete and add whose blobs
+    // `git show`'s rename detection compares.
+    const { stdout: raw } = await run(
+      "git",
+      [
+        "-C",
+        repo,
+        "log",
+        "--stdin",
+        "--no-walk=unsorted",
+        "--raw",
+        "--root",
+        "--no-renames",
+        "--no-abbrev",
+        "--format=",
+        "--diff-merges=first-parent",
+      ],
+      { input: shas.join("\n") + "\n" },
+    );
     const wanted = new Set<string>();
     for (const [, oldMode, newMode, oldId, newId] of raw.matchAll(/^:(\d+) (\d+) (\w+) (\w+) /gm)) {
       // 160000 is a submodule commit, not a blob; all zeros is "no side".
@@ -309,7 +318,7 @@ export async function loadLocalRange(
   repo: string,
   base: string,
   head: string,
-): Promise<Pick<ReleaseData, "commits" | "files" | "commitFiles">> {
+): Promise<Pick<ReleaseData, "commits" | "files" | "commitFiles" | "prefetchCommitFiles">> {
   // The empty tree is not a commit: list every commit up to head and diff
   // two-dot (three-dot needs a merge base, which a tree cannot have).
   const [commits, diff] = await Promise.all([
@@ -322,26 +331,32 @@ export async function loadLocalRange(
     ]),
   ]);
   const commitCache = new Map<string, Promise<DiffFile[]>>();
-  let prefetched: Promise<void> | undefined;
   const commitFiles = (sha: string): Promise<DiffFile[]> => {
     let p = commitCache.get(sha);
     if (!p) {
-      prefetched ??= prefetchBlobs(repo, base === EMPTY_TREE ? head : `${base}..${head}`);
       // Plain `git show` prints a combined (`--cc`) diff for a merge commit,
       // which is empty for a clean merge and unparseable for a conflicted one;
       // what the merge brought in is its diff against the first parent — the
       // files the GitHub commit endpoint lists, so both sources answer the
       // same question. `--diff-merges` needs git 2.31 (2021).
-      p = prefetched
-        .then(() =>
-          git(repo, ["show", "--patch", "--no-color", "--format=", "--diff-merges=first-parent", sha]),
-        )
-        .then(parseUnifiedDiff);
+      p = git(repo, [
+        "show",
+        "--patch",
+        "--no-color",
+        "--format=",
+        "--diff-merges=first-parent",
+        sha,
+      ]).then(parseUnifiedDiff);
       commitCache.set(sha, p);
     }
     return p;
   };
-  return { commits, files: parseUnifiedDiff(diff), commitFiles };
+  return {
+    commits,
+    files: parseUnifiedDiff(diff),
+    commitFiles,
+    prefetchCommitFiles: (shas) => prefetchBlobs(repo, shas),
+  };
 }
 
 const CLONE_URL = /^(https?|ssh|git|file):\/\/[^\s]+$/i;
