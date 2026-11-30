@@ -4,127 +4,163 @@ All notable changes to comparereleaseii are documented here. The format follows 
 
 ## Unreleased
 
+## 0.15.0 — 2026-11-30
+
 ### Added
 
 - **The report lists the default values a release moves, and whether a note
   names them.** A flipped default is the cheapest consequential change a
   release can carry, and nothing in the report answered "did one move, and
-  did anyone say so?" — openai/codex rust-v0.157.0 flipped
-  `daemon_auto_start` from `false` to `true` in 2.4k chars, the note said
-  "background-server", and the claim check read it as `partial`.
-  `ReleaseSurface.defaults` (`DefaultChange { name, from, to, file,
-  documented }`) holds one entry per removed/added line pair identical but
-  for one literal, in a config file or settings-shaped JSON, or on a
-  defaults/features/settings source path or a line that calls itself a
-  default; an enclosing `key:` names a generic owner (`default_enabled`).
-  `documented` means a claim carries the name as a whole token — `port` is
-  not named by "support". All three renderers show `defaults changed (⚠ = no
-  note names it)`, unnamed first. Informational, never scored: the README
-  validation table stands. Setter arguments (`.promisc(false)`) are measured
-  and deliberately not shipped — `pnpm defaults-census` (new) found 88 of 96
-  such toggles unnamed in the corpus, nearly all layout widths and i18n
-  keys. Removed settings-JSON keys now join the key delta as `−key`.
-  `docs/field-cases.md` records the four releases behind this, each with a
-  fixture the test suite runs.
+  did anyone say so?". `ReleaseSurface.defaults` holds one
+  `DefaultChange { name, from, to, file, documented }` per moved default
+  and file, and all three renderers show `defaults changed (⚠ = no note
+  names it)`, unnamed first (61cee87).
+- **A moved default is a removed/added line pair identical but for one
+  literal** (`src/substance.ts`), in a config file or settings-shaped JSON,
+  on a defaults/features/settings source path, or on a line that calls
+  itself a default; in source files an enclosing `key:` names a generic
+  owner (`default_enabled`). Settings JSON keys count at any depth, so a
+  removed nested key joins the key delta as `−key`. A note names a default
+  only when a claim carries its name as a whole token: `port` is not named
+  by "support" (61cee87, 722289a).
+- **`pnpm defaults-census` (new) counts the moved defaults of a corpus and
+  how many a note names,** setter arguments (`.promisc(false)`) included as
+  a `toggle` class the report does not ship (61cee87).
+- **`docs/field-cases.md` records the four releases behind this** (codex,
+  sniffnet, opencloud, zed), each with a fixture the test suite runs, and
+  the census over 123 releases: 88 of 96 setter toggles unnamed in their
+  notes (9f1e192, 722289a).
+- **The report lists a release's privacy surface.** pingdotgg/t3code
+  v0.0.0-alpha.21 hashed an account id read from another tool's credential
+  file into a PostHog `distinct_id` under a commit titled "Add anonymous
+  PostHog telemetry …"; the notes said nothing and no report showed it.
+  `src/privacy.ts` flags added lines that read another tool's credential
+  file, ship to an analytics or tracing sink (vendor SDKs, ingest- or
+  telemetry-named hosts, OTLP exporters), build a stable user or device id,
+  or add a telemetry on/off switch — one entry per signal, at its first
+  added line, with file, new-side line, snippet and whether a note names
+  it. "Telemetry" in a note never documents a credential read, and an
+  added line whose text was also removed is a moved line and is dropped
+  (2a0690f).
+- **The report's `surface.privacy` is part of `--json`, and the terminal,
+  Markdown and HTML reports list it under `privacy & telemetry (⚠ = no
+  note names it)`, unnamed hits first** (`privacyEntries`). Deterministic
+  and never scored (2a0690f).
 
 ### Changed
 
-- **The mutation workflow runs on demand only.** `mutation-tests` lost its
-  nightly schedule and keeps manual dispatch; `pnpm mutate` runs the same
-  harness locally. A schedule spent runner time nobody had asked for.
-- **The findings pass reads what matters first.** It read 7 of codex
-  0.157.0's 1091 changed files, and none of them was the one that flipped a
-  default. Vendored paths no longer enter the plan (corpus: vendored files
-  read 41 → 0); test files carry the tests weight, never the sensitive
-  boost, and sort after their subsystem's source; a directory holding ≥ 80 %
-  of a release's files is split by its second segment; and a reserved
-  `(defaults)` read, taken from the existing budget, puts the files that
-  carry a moved default in front of the judge first — whole files only.
-  Corpus-wide the pass reads 6.49 % → 7.68 % of changed files. No verdict
-  moves.
+- **The findings pass reads what matters first.** Vendored paths no longer
+  enter the plan; test files carry the tests weight, never the sensitive
+  boost, and sort after their subsystem's source; a directory holding
+  ≥ 80 % of a release's files, with sub-directories of its own, is split by
+  its second segment; and a reserved `(defaults)` read of up to 4,000
+  characters, taken from the existing budget, puts the files that carry a
+  moved default, then files on a defaults path, in front of the model
+  first — whole files only; one too big to fit stays in its subsystem
+  (b0bdfe1, 722289a).
+- **`docs/field-cases.md` records what the findings plan read before and
+  after:** codex rust-v0.157.0's pass read 7 of its 1091 changed files,
+  none of them the one that flipped a default; over the corpus the pass
+  reads 6.49 % → 7.68 % of changed files and 41 → 0 vendored files
+  (9f1e192, 722289a).
 - **A local server's address and key are read from the environment, then
   the package's own `.env`, then `~/.env`.** Only `OPENAI_BASE_URL` and
   `OPENAI_API_KEY` from the environment were read, so a per-application key
   in a `.env` file never took effect. oMLX's own spelling
-  (`OMLX_URL`/`OMLX_API_KEY`) is accepted too; `OPENAI_*` wins.
-- **A merge commit's body line is the PR title a squash subject would carry —
-  `SCORING_GENERATION` is 8.** An auto-changelog line ("Title by @author in
-  #N") whose title matches its anchor commit's squash SUBJECT has always been
-  a `generated` entry — true by construction, zero judge calls. The
-  merge-commit workflow carries the identical quotation one line lower
-  ("Merge pull request #N from …" as the subject, the PR title in the body),
-  and the pipeline paid the judge to stay unsure about it: the anchored-weak
-  census (`scripts/anchored-weak-census.ts`, new, with a `--bodies` mode
-  measuring against the clone cache) read 320 such claims in the corpus's
-  1599-claim anchored-weak class, carrying 202 of its 206 second looks, 25 of
-  its 26 split votes and ~19.8 % of the corpus's whole judge bill — answered
-  188 times with `no-evidence` against claims that are provably quotations.
+  (`OMLX_URL`/`OMLX_API_KEY`) is accepted too; `OPENAI_*` wins. Key and
+  address resolve separately, so a key from a `.env` file is sent to
+  whichever server the run targets (ecbdf2c).
+- **A merge commit's body line is the PR title a squash subject would carry
+  — `SCORING_GENERATION` is 8.** An auto-changelog line ("Title by @author
+  in #N") whose title matches its anchor commit's squash subject has always
+  been a `generated` entry, true by construction and never judged. The
+  merge-commit workflow carries the same quotation one line lower ("Merge
+  pull request #N from …" as the subject, the PR title in the body), and
   `isGeneratedEntry` now matches the core title against whole body lines of
-  the anchor commit, same normalization, whole lines only — a diverging
-  (mutated or fabricated) title stays a real, judged claim. Corpus, judge
-  off: detection unchanged on every class (omission 70/70, foreign-claim
-  121/121), medians unchanged, 12 of 123 releases move up (+3..+23 overall)
-  — all in the two merge-workflow repos, which until now scored worse than a
-  squash-workflow repo for byte-identical notes. The README validation table
-  stands: all four rows and the fabricated negative control are bit-identical
-  under `--judge off`.
+  the anchor commit too, same normalization — a diverging (mutated or
+  fabricated) title stays a real, judged claim (b825c1d).
+- **The README records its validation table as re-verified bit-identical
+  under `--judge off` for `SCORING_GENERATION` 8** (b825c1d, condensed in
+  0086f0a).
+- **`scripts/anchored-weak-census.ts` (new) measures what the
+  anchored-weak claim class is made of** — where its judge calls go by
+  final verdict, whether the second look earns its extra calls, every
+  split vote verbatim — and with `--bodies`, against the clone cache, how
+  many of those claims quote a body line of their anchor commit (ec53f86,
+  b825c1d).
+- **A claim whose only evidence is the notes file skips the judge.** When
+  every file in a claim's evidence pool is a changelog or a syndication
+  feed (`feed.xml`, `atom.xml`, `rss.xml`), the diff is the publisher
+  quoting itself, and the claim reads `no-evidence` without a model call.
+  Judge path only: `--judge off` is unchanged, a deterministic `verified`
+  is never lowered, and an empty or truncated pool still reaches the judge
+  (2dbe00b, merged in cc3318d).
+- **Watch and backfill logs carry timestamps.** Each "checking <tag>…"
+  line ends in the time it started, and the run's summary line ends in
+  "finished <time> · <seconds>s", from a clock the tests inject;
+  `docs/watchdog.md` describes the log (5efb491, merged in ad5886d).
 
 ### Fixed
 
 - **The clone cache no longer slows down with every check.** A cached
   `--filter=blob:none` clone downloads each commit's blobs on demand, one
   promisor pack per download, and git ≥ 2.54's default (geometric)
-  auto-maintenance does not count promisor packs, so nothing merged them:
-  the pingdotgg/t3code cache reached 17,728 packs in a month, every git call
-  in it spent ~0.7 s listing them, and a 645-commit check held ~6 cores for
-  10 minutes. `ensureClone` now runs `git repack -d --geometric=2` after
-  its fetch (git ≥ 2.53; older git still auto-gcs): on the real
-  nextcloud/desktop cache 3,380 packs became 2 in one 7 s update, and
-  `git rev-parse` went from 0.10 s to under 0.01 s. The merge runs when the
-  next check starts, so a check still ends with the packs it fetched (see
-  the next entry for how few that now is). Going down from the largest
-  pack, git keeps each pack holding at least twice the next smaller one,
-  rolls the first that does not up with every smaller pack, and takes in
-  each larger pack holding less than twice that total, so the largest pack
-  is rewritten only once the total passes half its size (beside 100
-  objects: 10+10+31 and 1+3+8+20+21 were merged with it, 10+10+30 and
-  1+1+50 were not). That rewrite runs in the foreground of the check: 10 s
-  for the t3code cache's 701,132-object pack. A `pack.writeBitmaps` or
-  `repack.writeBitmaps` in the user's git config no longer makes git refuse
-  the merge.
-- **A check fetches the file contents its per-commit diffs need up front, in
-  one request.** The coverage pass diffs every commit of the range, and in a
-  `--filter=blob:none` clone each of those diffs fetched its missing blobs
-  on demand: one `git fetch`, `index-pack` and promisor pack per commit.
-  Before any pass diffs a commit, the local source now lists the blobs the
-  range's changes read (`git log --stdin --no-walk --raw`), asks which are
-  missing without fetching them (`--no-lazy-fetch`, git ≥ 2.45) and fetches
-  those at once; with `--no-reverse`, where no pass diffs the whole range,
-  the anchor pass asks for its anchored commits' blobs alone.
+  auto-maintenance does not count promisor packs, so nothing merged them
+  and every git call in the cache spent longer listing them. `ensureClone`
+  now runs `git repack -d --geometric=2` after its fetch (git ≥ 2.53; older
+  git still auto-gcs). The merge runs when the next check starts, so a
+  check still ends with the packs it fetched, and git rewrites the largest
+  pack only once the smaller ones together pass half its size — in the
+  foreground of that check (774ea60, a2ab4fe, b373cdb, 6044bfc).
+- **A `pack.writeBitmaps` or `repack.writeBitmaps` in the user's git config
+  no longer makes git refuse the cache's pack merge:** the repack passes
+  `--no-write-bitmap-index` (98f1888).
+- **When the cache's pack merge, the cache update or the partial-clone
+  fallback fails, the warning carries git's own reason.** `gitReason`
+  strips the wrapper's `git -C <dir> … failed:` prefix and joins git's
+  lines, up to 200 characters; the warning used to keep the wrapper's
+  message cut at 120 (e980816, 4c5dbe1, 7797b24, 1db2814).
+- **A check against a clone fetches the file contents its per-commit diffs
+  need up front, in one request.** The coverage pass diffs every commit of
+  the range, and in a `--filter=blob:none` clone each of those diffs fetched
+  its missing blobs on demand: one `git fetch`, `index-pack` and promisor
+  pack per commit. Before any pass diffs a commit, the local source now
+  lists the blobs the range's changes read (`git log --stdin --no-walk
+  --raw`), asks which are missing without fetching them (`--no-lazy-fetch`,
+  git ≥ 2.45) and fetches those at once; with `--no-reverse`, where no pass
+  diffs the whole range, the anchor pass asks for its anchored commits'
+  blobs alone, and the bump pass before it still fetches on demand.
   pingdotgg/t3code, 645 commits, `--judge off --engine off --no-findings
   --no-expand`, a clone lacking all 2,591 blobs the diffs read, git 2.56.1,
   with one request each for the anchor and the coverage pass: 57–59 s →
-  21.1–21.5 s wall, 65–66 s → 15.1–15.5 s CPU, 424–426 → 6 packs at the end
-  of the check (two runs each); with `--no-reverse` 15 → 5 packs, 13–14 s
-  either way, and the same 1,243 blobs left unfetched. One request for the
-  whole range in their place then took the same check from a clone in one
-  pack from 4 fetches to 3 and from 5 packs to 4; its fetching (trace2) went
-  from 6.7–6.9 s to 4.5–5.1 s, the check from 22.4–25.4 s to 19.5–20.0 s
-  wall at 16.8–17.5 s CPU either way, and `--no-reverse` stayed at 3 fetches
-  and 4 packs (two runs each). Reports byte-identical in both modes. Best
-  effort: with an older git, or if a request fails, the diffs fetch on
-  demand as before.
+  21.1–21.5 s wall, 424–426 → 6 packs at the end of the check (two runs
+  each); with `--no-reverse` 15 → 5 packs, 13–14 s either way, and the same
+  1,243 blobs left unfetched. One request for the whole range in their place
+  then took the same check from a clone in one pack from 4 fetches to 3 and
+  from 5 packs to 4; its fetching (trace2) went from 6.7–6.9 s to 4.5–5.1 s,
+  the check from 22.4–25.4 s to 19.5–20.0 s wall at 16.8–17.5 s CPU either
+  way, and `--no-reverse` stayed at 3 fetches and 4 packs (two runs each).
+  Reports byte-identical in both modes. Best effort: with an older git, or
+  if a request fails, the diffs fetch on demand as before (2931c55, cd86911,
+  453a135, 906c8cc, 252d0be).
 - **The claude-cli judge no longer burns CPU indexing the temp dir.** Each
   `claude -p` ran with the shared system temp dir as its cwd, and claude
   indexes its cwd at start (`rg --files --hidden`): with 240k files there,
   every call cost ~300% CPU, four in parallel. Calls now run in one empty
   directory (`$TMPDIR/crii-judge`) and keep no transcript
   (`--no-session-persistence`): the temp dir's project folder had
-  collected 6k of them.
-- **Laya models are never picked as a judge.** Local discovery could
-  auto-select or calibrate a Laya model, which ranks typed decisions and
-  does not generate text; it is now filtered out of discovery, and naming
-  one with `--engine openai --model` fails with a message saying why.
+  collected 6k of them (880e552).
+- **The claude-cli judge no longer carries the operator's own setup.** A
+  nested `claude -p` inherited the caller's tools, skills, MCP servers and
+  settings, none of which a one-prompt judge needs. It now runs with
+  `--tools ""`, `--disable-slash-commands`, `--strict-mcp-config` and
+  `--setting-sources ""`; `--bare` stays out because it reads only
+  `ANTHROPIC_API_KEY`, never OAuth (0870d04, merged in aeaadc1).
+- **A check or `--calibrate` run no longer picks a Laya model as its
+  judge.** The fallback when the claude CLI is missing, `--engine openai`
+  without `--model`, and `--calibrate` without one skip it — Laya ranks
+  typed decisions and does not generate text — and naming one with
+  `--engine openai --model` fails with a message saying why (0302db9).
 - **An empty release list that contradicts the state is a load failure, not
   "up to date"** (#19). During the 2026-08-17 GitHub incident the REST
   release list returned `[]` for every repository while the rest of the API
@@ -134,7 +170,116 @@ All notable changes to comparereleaseii are documented here. The format follows 
   poll (and a backfill listing) whose answer is empty for a repo whose state
   has already seen a release now warns, exits 2, and leaves the poll cursor
   untouched — the next run retries. A repo with no recorded history keeps
-  reading an empty list as a legitimate "never released".
+  reading an empty list as a legitimate "never released" (cd0d397).
+- **A watch rule that matches the same thing again does not alert again.**
+  `markRepeatedRuleHits` compares each rule hit with the same rule's hit on
+  the entry's preceding recorded release, in publication order, and marks
+  it `repeated: true` when the match list and its judge basis are
+  unchanged; a release without the hit resets it (3255b95, merged in
+  235d636).
+- **A repeated hit stays in the state but flags nothing:** `newRuleHits`
+  leaves it out of the dashboard and the run message, and the repo history
+  reads "repeated — no rule alert" (3255b95).
+- **A capped rule match list carries a `matchDigest`,** a SHA-256 of the
+  whole sorted list, so a change past the cap still alerts (3255b95).
+- **A watch that flags releases but has no notify command says so.** One
+  warning per run names the fix — set `notify` in the watch config or pass
+  `--notify` — instead of flagging in silence (9abe48b, 14e9efb, f57cc3f,
+  merged in 326ffda).
+- **A bump note naming one hop of a longer update is `partial`, not
+  `contradicted`.** Notes list every bump while the range diff shows only
+  the end state: "update pnpm to v11.28.5" against pnpm 11.28.4 → 11.28.8
+  was judged contradicted. A `-` line below and a `+` line above the
+  claimed version in the same non-lockfile file (`movedPast`) now demote
+  that verdict to `partial` before the second look; a package that stays
+  put or moves elsewhere stays contradicted (c58f272, merged in e53ae77).
+- **Version comparison ignores build metadata:** `v29.8.1+incompatible` is
+  `v29.8.1`, not a prerelease below it (c58f272).
+- **Under `--local` and `--repo-url`, a merge commit's diff is its
+  first-parent diff,** as the GitHub source already reads it. Plain
+  `git show` prints a combined diff, empty for a clean merge, so a claim
+  anchored to a merge commit had no evidence and no coverage under the
+  clone sources. Needs git ≥ 2.31, as the README's source table says
+  (14d5533).
+
+### Development
+
+Nothing here changes what a check reports.
+
+- **The mutation workflow no longer declares a nightly schedule;** it runs
+  on manual dispatch only (7d4f195, merged in dddddfda).
+- **Mutants for the deps and watch config guards,** with tests for the
+  survivors (402cb26, merged in abb5f63).
+- **Mutants for watch state and metrics,** with tests for the survivors
+  (7c6e94a, merged in 0965ea7).
+- **Mutants for util, claims, promises, golden, watch-lock and bump,** with
+  tests for the survivors (77bca04).
+- **Mutants for check, calibrate, history and cache,** with tests for the
+  survivors (ac4c0f3).
+- **Mutants for verify, match and reconcile,** with tests for the
+  survivors (e43d35e).
+- **Mutants for report and html,** with tests for the survivors (84aae9b,
+  merged in 8265310).
+- **Mutants for watchlist, setup and watch detail,** with tests for the
+  survivors (6efcc75).
+- **Mutants for watch, watch longview and watch index,** with tests for the
+  survivors (164a415).
+- **`pnpm mutate` no longer runs `test/mutants.test.ts` under a mutant,**
+  where it is red by construction and counted as a kill; the baseline run
+  keeps it (e70d258, merged in 64b95e8).
+- **`mutate-notes` hashes the harness and the corpus aggregation it reads
+  into its resume fingerprint,** so a harness edit no longer replays stale
+  outcomes (e5355e5).
+- **The retrieval lab** (`scripts/retrieval-lab.ts`,
+  `scripts/laya-rank.py`) compares Laya's evidence rankings with the
+  lexical ranking on frozen release diffs (64adfe4), freezes the whole
+  corpus without stored states or excluded pools (7aa1660), and measures
+  big pools as a lexical shortlist Laya reorders (3c9d77b).
+- **The lab windows long pairs with Laya's own tokenizer** (1ea7457), cuts
+  a line no window can hold into pieces (936dd5e), and freezes a recorded,
+  deterministic sample before any ranking exists (9fd5b66).
+- **The lab's label export is blind:** review and export hide the lexical
+  order (1cbe6ea).
+- **Two blind label sets are agreed with Cohen's kappa per hunk,** the
+  disputes listed per claim (5648c40), and an arbitration page lets the
+  user decide only the disputed hunks (3cab740).
+- **`docs/retrieval-lab.md` records fitness run 2,** pre-registered with its
+  sample, labels, measure and decision rule (36c1d1c). Its verdict: Laya
+  fails all three conditions in both pool kinds — recall 0.516 against
+  0.634 for lexical + fill on complete pools, 0.170 against 0.537 on
+  lexical shortlists (2e89ff1).
+- **The page also records** the smoke sample's input-format controls and
+  limits (1f65a3b), the evidence lost in the task-fitness comparison
+  (af380b0), and that run 3's 354 s against run 1's 325 s was noise
+  (c3b1720).
+- **Tests and docs.** The detection reference is re-frozen at 122
+  releases, 100 % in every class (2037b44, c315b93). The three-case
+  pipeline validation plan and its measurements (8b2b578, 2237188e) were
+  recorded, then removed when the README was condensed (0086f0a).
+  `CLAUDE.md` imports `AGENTS.md` instead of asking to be read (87c5869).
+- **`node test/tempdir-gate.ts` runs `pnpm test` with `TMPDIR` pointed at
+  an empty directory and fails when the suite fails or leaves anything
+  there;** every test takes its temp dir from `tempDir`
+  (`test/temp-dir.ts`), which removes it after the test (8f7947e, merged
+  in 59bf803).
+- **`scripts/setup-claude-identity.sh` is a 13-line wrapper** around the
+  canonical script, which lives outside this repository (372becd).
+- **CI jobs are bounded:** the action test, release-notes check, CI and PR
+  intake workflows set `timeout-minutes` on their jobs (d65e82b).
+- **The workflows under `.github/workflows/` pin their GitHub Actions by
+  commit SHA,** the version in a comment (badf5fa).
+- **Dependabot groups Actions updates and waits a 3-day cooldown**
+  (55e57fd).
+- **Safe Dependabot PRs merge on their own:** non-major only (a 0.x minor
+  counts as major), after every other check has finished green; a PR with
+  no checks merges only if it bumps GitHub Actions alone (ee15c2d, 81f4fe6,
+  ceb2551, 6d93565).
+- **The action smoke test asserts plumbing with `fail-on: none`**
+  (bc55fa5).
+- **Dependencies.** `@types/node` 26.1.2 → 26.6.11 (0954ad5, 1b1b6ea,
+  8620e68, 0b9acba, 60fce75, fb4fb25, 858169c, 2b998c5);
+  `pnpm/action-setup` 6.0.10 → 6.1.0 (e804eb8, 3797c8a). `.project-stage`
+  declares the project alpha (a7ae255).
 
 ## 0.14.0 — 2026-08-17
 
