@@ -33,7 +33,7 @@ function git(repo: string, args: string[]): Promise<string> {
  * git wraps a long message over lines ("…bitmap indexes.  Use\n
  * --no-write-bitmap-index or…"), so the lines are joined, not cut.
  */
-function gitReason(err: Error): string {
+export function gitReason(err: Error): string {
   return err.message
     .replace(/^.*?… failed: /, "")
     .replace(/\s+/g, " ")

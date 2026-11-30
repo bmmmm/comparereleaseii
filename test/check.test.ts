@@ -17,6 +17,7 @@ import {
 import { cloneHistory } from "../src/history.ts";
 import type { ForgeListing } from "../src/sources/forge.ts";
 import type { DiffFile, ReleaseData, RepoContext } from "../src/types.ts";
+import { run } from "../src/util.ts";
 
 const exec = promisify(execFile);
 
@@ -134,6 +135,42 @@ test("truncation fallback failing keeps the truncated data and says why", async 
   const warning = data.warnings.find((w) => w.includes("Partial-clone fallback failed"));
   assert.ok(warning, `no failure warning in ${JSON.stringify(data.warnings)}`);
   assert.ok(warning.includes("git clone exploded"), `cause missing from: ${warning}`);
+});
+
+test("truncation fallback failing shows git's whole reason, not run()'s wrapping", async (t) => {
+  // run() puts "<git> clone --quiet --filter=blob:none… failed: " in front of
+  // git's text, and the warning kept 120 characters of the whole. A git that
+  // refuses the clone with a reason wrapped over two lines, as git wraps a
+  // long one; its end is what proves nothing was cut.
+  const reason = [
+    "fatal: simulated refusal standing in for whatever stops the clone fallback",
+    "on the machine of the person running the check [end]",
+  ];
+  const bin = await tempDir(t, "crii-fake-git-");
+  const fakeGit = join(bin, "git");
+  await writeFile(fakeGit, `#!/bin/sh\n${reason.map((l) => `echo "${l}" >&2\n`).join("")}exit 128\n`, {
+    mode: 0o755,
+  });
+  const truncated = releaseData();
+  truncated.truncated = true;
+  const { data } = await loadGithubReleaseData(
+    "o/r",
+    {},
+    {
+      loadGithubRelease: async () => truncated,
+      fetchGithubContext: async () => CONTEXT,
+      cloneDirFor: async () => join(bin, "clone"),
+      ensureClone: async (url, dir) => {
+        await run(fakeGit, ["clone", "--quiet", "--filter=blob:none", url, dir]);
+      },
+      loadLocalRange: async () => {
+        throw new Error("unreachable");
+      },
+    },
+  );
+  const warning = data.warnings.find((w) => w.startsWith("Partial-clone fallback failed")) ?? "";
+  assert.ok(warning.includes(reason.join(" ")), `git's whole reason, got: ${warning}`);
+  assert.ok(!warning.includes("… failed:"), `git's reason, not run()'s wrapping: ${warning}`);
 });
 
 /** A two-release repo with tags and a CHANGELOG — a stand-in for any forge clone. */

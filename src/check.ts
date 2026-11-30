@@ -6,6 +6,7 @@ import { loadGithubRelease, fetchGithubContext, pickBaseRelease } from "./source
 import {
   assertCloneUrl,
   ensureClone,
+  gitReason,
   loadLocalRange,
   loadLocalRelease,
   localRepoContext,
@@ -143,9 +144,7 @@ export async function loadGithubReleaseData(
           .concat("Diff loaded from a local partial clone (compare API truncated)."),
       };
     } catch (err) {
-      data.warnings.push(
-        `Partial-clone fallback failed: ${(err as Error).message.slice(0, 120)}`,
-      );
+      data.warnings.push(`Partial-clone fallback failed: ${gitReason(err as Error)}`);
     }
   }
   return { data, context };
