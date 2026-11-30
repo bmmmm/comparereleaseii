@@ -71,6 +71,16 @@ All notable changes to comparereleaseii are documented here. The format follows 
 
 ### Fixed
 
+- **The clone cache no longer slows down with every check.** A cached
+  `--filter=blob:none` clone downloads each commit's blobs on demand, one
+  promisor pack per download, and git ≥ 2.54's default (geometric)
+  auto-maintenance does not count promisor packs, so nothing merged them:
+  the pingdotgg/t3code cache reached 17,728 packs in a month, every git call
+  in it spent ~0.7 s listing them, and a 645-commit check held ~6 cores for
+  10 minutes. `ensureClone` now runs `git repack -d --geometric=2` after
+  its fetch (git ≥ 2.53; older git still auto-gcs): on the real
+  nextcloud/desktop cache 3,380 packs became 2 in one 7 s update, and
+  `git rev-parse` went from 0.10 s to under 0.01 s.
 - **The claude-cli judge no longer burns CPU indexing the temp dir.** Each
   `claude -p` ran with the shared system temp dir as its cwd, and claude
   indexes its cwd at start (`rg --files --hidden`): with 240k files there,

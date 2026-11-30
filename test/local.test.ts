@@ -4,7 +4,7 @@ import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { writeFile } from "node:fs/promises";
+import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assertCloneUrl,
@@ -232,6 +232,51 @@ test("--repo-url checks a forge nobody wrote an API client for", async (t) => {
   // what carried-over dedupe and promise tracking compare against.
   assert.match(data.baseNotes ?? "", /First/);
   assert.ok(!data.baseNotes?.includes("parseToken"), "base notes are the base's section only");
+});
+
+test("the cached clone does not keep one pack per lazy fetch", async (t) => {
+  const { stdout: gitVersion } = await exec("git", ["--version"]);
+  const [, major, minor] = gitVersion.match(/(\d+)\.(\d+)/) ?? [];
+  if (Number(major) * 1000 + Number(minor) < 2053) {
+    t.skip(`${gitVersion.trim()} cannot repack promisor packs geometrically and still auto-gcs`);
+    return;
+  }
+  const origin = await tempDir(t, "crii-origin-packs-");
+  const git = (...args: string[]) => exec("git", ["-C", origin, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  await git("config", "uploadpack.allowFilter", "true");
+  for (let i = 0; i < 12; i++) {
+    await writeFile(join(origin, "a.txt"), `revision ${i}\n`);
+    await git("add", ".");
+    await git("commit", "-q", "-m", `change ${i}`);
+  }
+  await git("tag", "1.0.0");
+
+  const clone = join(await tempDir(t, "crii-clone-packs-"), "app");
+  const url = `file://${origin}`;
+  await ensureClone(url, clone);
+  // Each per-commit diff of a blob:none clone downloads its blobs on demand,
+  // and each download is a pack of its own — the shape a 645-commit check
+  // leaves behind 645 times over.
+  const { stdout: shas } = await exec("git", ["-C", clone, "rev-list", "1.0.0"]);
+  const range = await loadLocalRange(clone, EMPTY_TREE, "1.0.0");
+  for (const sha of shas.split("\n").filter(Boolean)) await range.commitFiles(sha);
+  const packs = async () => {
+    const { stdout } = await exec("git", ["-C", clone, "count-objects", "-v"]);
+    return Number(stdout.match(/^packs: (\d+)$/m)?.[1]);
+  };
+  assert.ok((await packs()) > 10, "the fixture produces one pack per lazy fetch");
+
+  await ensureClone(url, clone);
+  assert.ok((await packs()) <= 2, `packs merged on the next run, got ${await packs()}`);
+  // Still a partial clone: what was merged stays a promisor pack, so blobs
+  // the next check needs are still fetched on demand.
+  const { stdout: fsck } = await exec("git", ["-C", clone, "fsck", "--connectivity-only"]);
+  assert.doesNotMatch(fsck, /missing/);
+  const packDir = await readdir(join(clone, ".git/objects/pack"));
+  assert.ok(packDir.some((f) => f.endsWith(".promisor")), "the merged pack keeps its promisor marker");
 });
 
 test("a fetch that fails costs freshness, not the cached clone", async (t) => {

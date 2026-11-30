@@ -330,6 +330,25 @@ export async function ensureClone(url: string, dir: string): Promise<void> {
         "already there. A release published since the last successful fetch will not be found.",
     );
   }
+  // Every blob this clone fetches on demand lands in a promisor pack of its
+  // own, and git >= 2.54 auto-maintenance (geometric by default) does not
+  // count promisor packs, so nothing ever merges them: one cache reached
+  // 17,728 packs in a month, and every git call in it spent ~0.7 s listing
+  // them. A geometric repack rewrites only the packs that break the size
+  // progression — next to nothing on a cache kept up this way. Before 2.53
+  // git could not repack promisor packs geometrically; those versions still
+  // auto-gc, so they are left alone.
+  try {
+    const version = (await run("git", ["--version"])).stdout.match(/(\d+)\.(\d+)/);
+    if (version && Number(version[1]) * 1000 + Number(version[2]) >= 2053) {
+      await git(dir, ["repack", "-d", "--geometric=2", "--quiet"]);
+    }
+  } catch (err) {
+    console.error(
+      `warning: could not merge the packs of the cached clone at ${dir} ` +
+        `(${(err as Error).message.split("\n")[0].slice(0, 120)}) — git calls in it stay slower.`,
+    );
+  }
 }
 
 export async function loadLocalRelease(opts: {
