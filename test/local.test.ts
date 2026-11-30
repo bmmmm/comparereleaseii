@@ -251,11 +251,13 @@ const skipBelowGit2_53 = (t: TestContext) =>
  * Runs every git call of the test — its own and ensureClone's — against
  * `globalConfig` instead of the user's global and system config: a
  * `pack.writeBitmaps` or a low `gc.autoPackLimit` there would decide these
- * tests, not the code under test.
+ * tests, not the code under test. Auto maintenance is off for the same
+ * reason: a git whose auto maintenance merged promisor packs again would
+ * pass the pack counts with no merge of ensureClone's.
  */
 async function isolateGitConfig(t: TestContext, globalConfig = ""): Promise<void> {
   const file = join(await tempDir(t, "crii-gitconfig-"), "gitconfig");
-  await writeFile(file, globalConfig);
+  await writeFile(file, `[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n${globalConfig}`);
   const saved = { GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM };
   process.env.GIT_CONFIG_GLOBAL = file;
   process.env.GIT_CONFIG_NOSYSTEM = "1";
