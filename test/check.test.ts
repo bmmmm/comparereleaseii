@@ -356,6 +356,64 @@ test("loadForgeRelease: a tag the forge never published falls back to the CHANGE
   assert.equal(data.baseNotes, "- Changelog wording of `alpha`");
 });
 
+test("loadForgeRelease: a tagPattern scopes the forge's base pick and the clone's describe walk", async () => {
+  const repo = await tempDir({ after }, "crii-forge-pattern-");
+  const git = (...args: string[]) => exec("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  const tags = ["v1.0.0", "nightly-20260803", "v1.0.99-nightly.1", "v1.1.0"];
+  for (const tag of tags) {
+    await writeFile(join(repo, `${tag}.txt`), `${tag}\n`);
+    await git("add", "-A");
+    await git("commit", "-q", "-m", tag);
+    await git("tag", tag);
+  }
+  const published = (tag: string) => ({
+    tag_name: tag,
+    name: tag,
+    body: `- Published notes for \`${tag}\``,
+    draft: false,
+    prerelease: false,
+    published_at: "2026-07-01T00:00:00Z",
+  });
+  const pattern = "^v\\d+\\.\\d+\\.\\d+$";
+  const load = (releases: string[], tagPattern?: string | null) =>
+    loadForgeRelease(
+      forgeTarget(repo, { kind: "forgejo", releases: [...releases].reverse().map(published) }),
+      { head: "v1.1.0", tagPattern },
+    ).then(({ data }) => data.baseRef);
+
+  // The forge lists the nightly as a full release: same prefix, same line.
+  assert.equal(await load(tags), "v1.0.99-nightly.1");
+  assert.equal(await load(tags, pattern), "v1.0.0");
+  assert.equal(await load(tags, null), "v1.0.99-nightly.1");
+  // A listing that holds no base hands the pick to git describe, which
+  // must obey the same pattern — nightly-20260803 has no suffix the
+  // prerelease walk knows.
+  assert.equal(await load(["v1.1.0"]), "nightly-20260803");
+  assert.equal(await load(["v1.1.0"], pattern), "v1.0.0");
+});
+
+test("loadGithubReleaseData hands a watch entry's tagPattern to the GitHub base pick", async () => {
+  const seen: unknown[] = [];
+  await loadGithubReleaseData(
+    "o/r",
+    { tag: "v1.1.0", tagPattern: "^v\\d" },
+    {
+      loadGithubRelease: async (opts) => {
+        seen.push(opts);
+        return releaseData();
+      },
+      fetchGithubContext: async () => CONTEXT,
+      cloneDirFor: async () => null,
+      ensureClone: async () => {},
+      loadLocalRange: async () => ({ commits: [], files: [], commitFiles: async () => [] }),
+    },
+  );
+  assert.deepEqual(seen, [{ repo: "o/r", tag: "v1.1.0", base: undefined, tagPattern: "^v\\d" }]);
+});
+
 // ---------- first-party expansion: depth-1 component sub-checks ----------
 
 const GH_LINK = { base: "https://github.com/acme/app", style: "github" as const };

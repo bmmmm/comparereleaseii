@@ -434,6 +434,19 @@ export function eligibleRelease(
   return opts.tagPattern == null || tagRe(opts.tagPattern).test(r.tag);
 }
 
+/**
+ * The tagPattern a check of `tag` picks its base and its --baseline history
+ * under — the same "which tags are releases" rule the pickers apply. Null
+ * when the pattern does not admit `tag` itself: that release was asked for
+ * outside the pattern, which then describes another line, and filtering its
+ * base and history by it would leave them empty or newer than the release.
+ */
+export function tagScope(tag: string, tagPattern: string | null | undefined): RegExp | null {
+  if (tagPattern == null) return null;
+  const re = tagRe(tagPattern);
+  return re.test(tag) ? re : null;
+}
+
 /** Releases to check: newer than the last checked one, oldest first. On the
  * first run only the latest release is checked (no backfill surprise). */
 export function pickNewReleases(

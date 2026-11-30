@@ -58,6 +58,10 @@ import {
   type WatchRepoConfig,
 } from "../src/watch-state.ts";
 import type { ClaimResult, Finding, PromiseCheck, ReleaseSurface, Report, Verdict } from "../src/types.ts";
+import type { ForgeTarget } from "../src/check.ts";
+import { cloneHistory } from "../src/history.ts";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 
@@ -2575,4 +2579,216 @@ test("a score exactly twenty below the repo median reads as ordinary, one more a
   assert.ok(at(60).includes("~median"), "twenty below is not yet a drop");
   assert.ok(!at(60).includes('class="drop"'));
   assert.ok(at(59).includes('class="drop"'), "twenty-one below is");
+});
+
+// ---------- tagPattern scopes the base and the baseline, end to end ----------
+// The base a check diffs against and its --baseline history obey an entry's
+// tagPattern only while every hop from the config to the picker forwards it.
+// These drive the real watch, backfill and forge paths, so a dropped hop turns
+// one of them red.
+
+const SEMVER_ONLY = "^v\\d+\\.\\d+\\.\\d+$";
+/** Newest first: a nightly published as a full release, same prefix and line as v1.2.0. */
+const NIGHTLY_TAGS = ["v1.3.0", "v1.2.99-nightly.1", "v1.2.0", "v1.1.0"];
+
+/**
+ * A fake `gh` for one repo carrying NIGHTLY_TAGS. Every endpoint it is asked
+ * for lands in the returned log, so a test can read which ranges were diffed.
+ */
+async function nightlyGh(dir: string): Promise<string> {
+  const log = join(dir, "calls.log");
+  await writeFile(join(dir, "gh"), `#!/usr/bin/env node
+const endpoint = process.argv[3];
+require("node:fs").appendFileSync(${JSON.stringify(log)}, endpoint + "\\n");
+const releases = ${JSON.stringify(NIGHTLY_TAGS)}.map((tag, i) => ({
+  tag_name: tag, name: tag, body: "- Added \`parse" + i + "\` to the API", draft: false, prerelease: false,
+  published_at: "2026-07-" + (20 - i) + "T00:00:00Z"
+}));
+const json = (v) => console.log(JSON.stringify(v));
+const file = { filename: "src/app.ts", status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\\n-old\\n+new" };
+if (endpoint.includes("/releases/tags/")) json(releases.find(r => endpoint.endsWith("/" + r.tag_name)));
+else if (endpoint.includes("/releases?")) json(releases);
+else if (endpoint.includes("/compare/")) json({ total_commits: 1, files: [file], commits: [{
+  sha: "a".repeat(40), author: null, commit: { message: "change", author: { name: "dev", email: "dev@example.invalid" } } }] });
+else if (endpoint.includes("/commits/")) json({ files: [file] });
+else if (endpoint.includes("/commits?")) json([
+  { sha: "b".repeat(40), parents: [{ sha: "c".repeat(40) }] }, { sha: "c".repeat(40), parents: [] }]);
+else if (endpoint.endsWith("/languages")) json({ TypeScript: 100 });
+else { console.error("unexpected endpoint: " + endpoint); process.exitCode = 1; }
+`, { mode: 0o755 });
+  return log;
+}
+
+/** Runs `body` with the fake gh first on PATH and a private snapshot cache. */
+async function withNightlyGh<T>(
+  t: { after: (fn: () => void) => void },
+  body: (dir: string, log: string) => Promise<T>,
+): Promise<{ result: T; compares: string[]; errors: string[] }> {
+  const dir = await tempDir(t, "crii-watch-pattern-");
+  const log = await nightlyGh(dir);
+  const previousPath = process.env.PATH;
+  const previousCache = process.env.XDG_CACHE_HOME;
+  process.env.PATH = `${dir}:${previousPath}`;
+  process.env.XDG_CACHE_HOME = join(dir, "cache");
+  const errors: string[] = [];
+  const mocked = mock.method(console, "error", (...args: unknown[]) => errors.push(args.join(" ")));
+  try {
+    const result = await body(dir, log);
+    const calls = (await readFile(log, "utf8")).split("\n");
+    const compares = calls.filter((c) => c.includes("/compare/")).map((c) => c.split("/compare/")[1]);
+    return { result, compares: [...new Set(compares)].sort(), errors };
+  } finally {
+    mocked.mock.restore();
+    process.env.PATH = previousPath;
+    if (previousCache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = previousCache;
+  }
+}
+
+async function runNightlyWatch(dir: string, entry: Partial<WatchRepoConfig>): Promise<number> {
+  return runWatch(
+    { repos: [{ repo: "o/r", judge: "off", ...entry }] },
+    {
+      configPath: join(dir, "watch.json"),
+      stateFile: join(dir, "state.json"),
+      reportsDir: join(dir, "reports"),
+      cache: false,
+    },
+  );
+}
+
+const reportOf = async (dir: string, tag: string): Promise<Report> =>
+  JSON.parse(await readFile(join(dir, "reports", "o_r", `${tag}.json`), "utf8")) as Report;
+
+test("watch: a GitHub entry's tagPattern scopes the base a check diffs against and its baseline", async (t) => {
+  const { result: report, compares, errors } = await withNightlyGh(t, async (dir) => {
+    assert.equal(await runNightlyWatch(dir, { tagPattern: SEMVER_ONLY }), 0);
+    return reportOf(dir, "v1.3.0");
+  });
+  assert.equal(report.baseRef, "v1.2.0", errors.join("\n"));
+  assert.deepEqual(report.metrics.baseline?.snapshots.map((s) => s.tag), ["v1.2.0"]);
+  assert.deepEqual(compares, ["v1.1.0...v1.2.0", "v1.2.0...v1.3.0"], "no range names the nightly");
+});
+
+test("watch: no earlier release matching the tagPattern checks as a first release and says why", async (t) => {
+  const pattern = "^v1\\.3";
+  const { result: report, compares, errors } = await withNightlyGh(t, async (dir) => {
+    assert.equal(await runNightlyWatch(dir, { tagPattern: pattern, baseline: 0 }), 0);
+    return reportOf(dir, "v1.3.0");
+  });
+  assert.equal(report.baseRef, "c".repeat(40), errors.join("\n"));
+  assert.ok(
+    report.warnings.some((w) =>
+      w.startsWith(`No previous release matching tagPattern ${JSON.stringify(pattern)} before v1.3.0 — `),
+    ),
+    report.warnings.join("\n"),
+  );
+  assert.deepEqual(compares, [`${"c".repeat(40)}...v1.3.0`]);
+});
+
+test("watch: a null tagPattern checks exactly as an entry without one — byte for byte", async (t) => {
+  const outputs = async (entry: Partial<WatchRepoConfig>) =>
+    withNightlyGh(t, async (dir) => {
+      assert.equal(await runNightlyWatch(dir, entry), 0);
+      const files: Record<string, string> = {};
+      for (const ext of ["json", "md", "html"]) {
+        files[ext] = await readFile(join(dir, "reports", "o_r", `v1.3.0.${ext}`), "utf8");
+      }
+      return files;
+    });
+  const without = await outputs({});
+  const withNull = await outputs({ tagPattern: null });
+  assert.deepEqual(withNull.result, without.result);
+  assert.deepEqual(withNull.compares, without.compares);
+  // And that unscoped path is today's: the nightly is the base and in the baseline.
+  assert.equal((JSON.parse(without.result.json) as Report).baseRef, "v1.2.99-nightly.1");
+  assert.deepEqual(without.compares, [
+    "v1.1.0...v1.2.0",
+    "v1.2.0...v1.2.99-nightly.1",
+    "v1.2.99-nightly.1...v1.3.0",
+  ]);
+});
+
+test("backfill: a GitHub entry's tagPattern scopes the base it picks from the deep listing", async (t) => {
+  const { result: report, compares, errors } = await withNightlyGh(t, async (dir) => {
+    const ec = await runBackfill(
+      { repos: [{ repo: "o/r", judge: "off", baseline: 0, tagPattern: SEMVER_ONLY }] },
+      {
+        configPath: join(dir, "watch.json"),
+        stateFile: join(dir, "state.json"),
+        reportsDir: join(dir, "reports"),
+        cache: false,
+        releases: 1,
+        yes: true,
+        only: [],
+      },
+    );
+    assert.equal(ec, 0);
+    return reportOf(dir, "v1.3.0");
+  });
+  assert.equal(report.baseRef, "v1.2.0", errors.join("\n"));
+  assert.deepEqual(compares, ["v1.2.0...v1.3.0"]);
+});
+
+test("checkAndRecord: a forge entry's tagPattern scopes the base and the baseline", async (t) => {
+  const repo = await tempDir(t, "crii-watch-forge-pattern-");
+  const git = (...args: string[]) => promisify(execFile)("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  for (const tag of [...NIGHTLY_TAGS].reverse()) {
+    await writeFile(join(repo, "app.ts"), `export const version = "${tag}";\n`);
+    await git("add", "-A");
+    await git("commit", "-q", "-m", tag);
+    await git("tag", tag);
+  }
+  const forge = {
+    kind: "forgejo" as const,
+    releases: NIGHTLY_TAGS.map((tag, i) => ({
+      tag_name: tag,
+      name: tag,
+      body: `- Added \`parse${i}\` to the API`,
+      draft: false,
+      prerelease: false,
+      published_at: `2026-07-${20 - i}T00:00:00Z`,
+    })),
+  };
+  const releases = forge.releases.map((r) => ({ tag: r.tag_name, notes: r.body, date: null }));
+  const url = "https://forge.example/o/r";
+  const target: ForgeTarget = {
+    url,
+    dir: repo,
+    slug: "o/r",
+    origin: "https://forge.example",
+    link: { base: url, style: "github" },
+    forge,
+    releases,
+    history: cloneHistory({ dir: repo, slug: "o/r", cacheKey: url, releases }),
+  };
+  const reportsDir = await tempDir(t, "crii-watch-forge-reports-");
+  const previousCache = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = join(reportsDir, "cache");
+  const mocked = mock.method(console, "error", () => {});
+  try {
+    const outcome = await checkAndRecord({
+      key: url,
+      rc: { repoUrl: url, judge: "off", tagPattern: SEMVER_ONLY },
+      rel: { tag: "v1.3.0", publishedAt: "2026-07-20T00:00:00Z", prerelease: false, draft: false },
+      repoState: { lastPublishedAt: null, lastTag: null, history: [] },
+      target,
+      carried: [],
+      configDir: reportsDir,
+      reportsDir,
+      engines: async () => ({ engine: null, escalate: null }),
+      cache: false,
+      historyLimit: 20,
+    });
+    const report = JSON.parse(await readFile(outcome.jsonPath, "utf8")) as Report;
+    assert.equal(report.baseRef, "v1.2.0");
+    assert.deepEqual(report.metrics.baseline?.snapshots.map((s) => s.tag), ["v1.2.0"]);
+  } finally {
+    mocked.mock.restore();
+    if (previousCache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = previousCache;
+  }
 });

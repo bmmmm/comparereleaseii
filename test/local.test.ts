@@ -643,6 +643,38 @@ test("loadLocalRelease skips prerelease tags when picking the base for a stable 
   assert.equal(forgeWithoutBase.warnings.length, 0);
 });
 
+test("loadLocalRelease: a watch entry's tagPattern scopes the git-describe base walk", async (t) => {
+  const repo = await tempDir(t, "crii-local-test-");
+  const git = (...args: string[]) => exec("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  for (const tag of ["v0.1.0", "nightly-20260803", "nightly-20260804", "v0.2.0"]) {
+    await writeFile(join(repo, `${tag}.txt`), `${tag}\n`);
+    await git("add", "-A");
+    await git("commit", "-q", "-m", tag);
+    await git("tag", tag);
+  }
+  const load = (head: string, tagPattern?: string | null) =>
+    loadLocalRelease({ repo, head, notes: "- notes", tagPattern });
+
+  // `nightly-` carries no suffix PRERELEASE_TAG knows, so the walk takes it.
+  assert.equal((await load("v0.2.0")).baseRef, "nightly-20260804");
+  const scoped = await load("v0.2.0", "^v\\d");
+  assert.equal(scoped.baseRef, "v0.1.0");
+  assert.equal(scoped.commits.length, 3);
+  // null is the opt-out: today's walk.
+  assert.equal((await load("v0.2.0", null)).baseRef, "nightly-20260804");
+  // A head the pattern does not admit walks by the old rules alone.
+  assert.equal((await load("nightly-20260804", "^v\\d")).baseRef, "nightly-20260803");
+  // No earlier tag matches: the first-release fallback, naming the pattern.
+  const first = await load("v0.2.0", "^v0\\.2");
+  assert.equal(first.baseRef, EMPTY_TREE);
+  assert.deepEqual(first.warnings, [
+    `No stable tag matching tagPattern ${JSON.stringify("^v0\\.2")} before v0.2.0 — treating it as the first release and checking against the full history.`,
+  ]);
+});
+
 test("added lines whose content starts with ++ or -- are still counted", () => {
   // `++i;` added => diff line `+++i;`, which the header guard used to eat.
   const diff = `diff --git a/x.c b/x.c

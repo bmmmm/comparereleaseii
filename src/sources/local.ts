@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { run, sliceHeadingSection } from "../util.ts";
 import { extractPrNumbers } from "./github.ts";
+import { tagScope } from "../watch-state.ts";
 import type { Commit, DiffFile, ReleaseData, RepoContext } from "../types.ts";
 
 function git(repo: string, args: string[]): Promise<string> {
@@ -473,26 +474,32 @@ export async function loadLocalRelease(opts: {
   publishedReleases?: Array<{ tag: string; notes: string }>;
   /** Label for the report; defaults to the clone's directory name. */
   repoLabel?: string;
+  /**
+   * A watch entry's tagPattern. A forge entry reaches the git-describe walk
+   * when its release list held no base, and the pattern that scoped that
+   * pick must scope the walk too, or a nightly tag becomes the base.
+   */
+  tagPattern?: string | null;
 }): Promise<ReleaseData> {
   const warnings: string[] = [];
   const head =
     opts.head ?? (await git(opts.repo, ["describe", "--tags", "--abbrev=0"])).trim();
   let base = opts.base;
   if (!base) {
+    const scope = tagScope(head, opts.tagPattern);
     try {
       base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${head}^`])).trim();
       // The GitHub path never baselines a stable release against an rc
       // (pickBaseRelease skips prereleases for stable targets) — the clone
       // path must not either, or the diff shrinks to rc..stable while the
       // notes describe everything since the last stable.
-      if (!PRERELEASE_TAG.test(head)) {
-        while (PRERELEASE_TAG.test(base)) {
-          base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${base}^`])).trim();
-        }
+      const stable = !PRERELEASE_TAG.test(head);
+      while ((stable && PRERELEASE_TAG.test(base)) || (scope && !scope.test(base))) {
+        base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${base}^`])).trim();
       }
     } catch {
       warnings.push(
-        `No ${PRERELEASE_TAG.test(head) ? "" : "stable "}tag before ${head} — treating it as the first release and checking against the full history.`,
+        `No ${PRERELEASE_TAG.test(head) ? "" : "stable "}tag${scope ? ` matching tagPattern ${JSON.stringify(opts.tagPattern)}` : ""} before ${head} — treating it as the first release and checking against the full history.`,
       );
       base = EMPTY_TREE;
     }

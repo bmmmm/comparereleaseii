@@ -87,6 +87,61 @@ test("pickBaseRelease: same-prefix candidates beyond a full page still resolve",
   assert.equal(pickBaseRelease(releases, "v3.0.0"), "v2.99.0");
 });
 
+const SEMVER_ONLY = "^v\\d+\\.\\d+\\.\\d+$";
+
+test("pickBaseRelease: a watch entry's tagPattern keeps a same-prefix nightly from becoming the base", () => {
+  // A nightly published without the prerelease flag shares the prefix and
+  // the major line, so the prefix rule alone takes it.
+  const releases = [rel("v1.3.0"), rel("v1.2.99-nightly.20260803"), rel("v1.2.0")];
+  assert.equal(pickBaseRelease(releases, "v1.3.0"), "v1.2.99-nightly.20260803");
+  assert.equal(pickBaseRelease(releases, "v1.3.0", { tagPattern: SEMVER_ONLY }), "v1.2.0");
+  // null is the opt-out: today's pick, exactly.
+  assert.equal(
+    pickBaseRelease(releases, "v1.3.0", { tagPattern: null }),
+    "v1.2.99-nightly.20260803",
+  );
+});
+
+test("pickBaseRelease: a release outside its entry's tagPattern picks its base by the line rules", () => {
+  // Asked for explicitly, a nightly diffs against the nightly before it —
+  // the pattern describes the other line, and applying it would skip back
+  // to v1.2.0 and diff two nightlies' worth of commits.
+  const releases = [
+    rel("v1.3.0"),
+    rel("v1.2.99-nightly.20260803"),
+    rel("v1.2.99-nightly.20260802"),
+    rel("v1.2.0"),
+  ];
+  assert.equal(
+    pickBaseRelease(releases, "v1.2.99-nightly.20260803", { tagPattern: SEMVER_ONLY }),
+    "v1.2.99-nightly.20260802",
+  );
+});
+
+test("pickBaseRelease: no earlier release matching the tagPattern keeps the first-release rules", () => {
+  // Below a full page: the first matching release, null like any first release.
+  const short = [rel("v1.0.0"), rel("v0.9.99-nightly.1")];
+  assert.equal(pickBaseRelease(short, "v1.0.0"), "v0.9.99-nightly.1");
+  assert.equal(pickBaseRelease(short, "v1.0.0", { tagPattern: SEMVER_ONLY }), null);
+  // A full page of non-matching tags proves nothing about older ones — the
+  // page error stands, and says the pattern is why the page held no base.
+  const page = [rel("v1.0.0"), ...Array.from({ length: 99 }, (_, i) => rel(`v0.9.${99 - i}-nightly`))];
+  assert.throws(
+    () => pickBaseRelease(page, "v1.0.0", { tagPattern: SEMVER_ONLY }),
+    {
+      message:
+        `No usable base among the latest 100 releases before v1.0.0 matching tagPattern ${JSON.stringify(SEMVER_ONLY)} — ` +
+        "earlier ones may exist beyond the page. Pass --base <tag> explicitly.",
+    },
+  );
+  // Without a pattern the message is byte-for-byte what it always was.
+  const plain = Array.from({ length: 100 }, (_, i) => rel(`v${100 - i}`));
+  assert.throws(() => pickBaseRelease(plain, "v1", { tagPattern: null }), {
+    message:
+      "No usable base among the latest 100 releases before v1 — earlier ones may exist beyond the page. Pass --base <tag> explicitly.",
+  });
+});
+
 test("API paths cannot be walked out of the repo they name", () => {
   // `gh api "repos/cli/cli/releases/tags/../../../../../user"` returns the
   // authenticated user — the path is concatenated, so whatever lands in it

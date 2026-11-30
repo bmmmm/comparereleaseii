@@ -156,6 +156,31 @@ test("`before` restricts the baseline to releases older than the one under test"
   assert.deepEqual(snapshots.map((s) => s.tag), ["1.1.0"]);
 });
 
+test("a watch entry's tagPattern keeps the tags it rules out of the baseline", async () => {
+  const tags = ["v1.3.0", "v1.2.99-nightly.2", "v1.2.0", "nightly-20260803", "v1.1.0"];
+  const pattern = "^v\\d+\\.\\d+\\.\\d+$";
+  const pairs = (snaps: ReleaseSnapshot[]) => snaps.map((s) => `${s.base}..${s.tag}`);
+  const build = (key: string, before: string, tagPattern?: string | null) =>
+    buildSnapshots(fakeSource(`test:history-pattern-${key}`, tags), { count: 5, before, tagPattern });
+
+  const unscoped = await build("off", "v1.3.0");
+  assert.deepEqual(pairs(unscoped), [
+    "v1.2.0..v1.2.99-nightly.2",
+    "nightly-20260803..v1.2.0",
+    "v1.1.0..nightly-20260803",
+  ]);
+  assert.deepEqual(pairs(await build("on", "v1.3.0", pattern)), ["v1.1.0..v1.2.0"]);
+  // null is the opt-out: today's baseline, exactly.
+  assert.deepEqual(await build("null", "v1.3.0", null), unscoped);
+  // A release the pattern does not admit keeps its unfiltered history —
+  // filtered, `before` would find nothing and the baseline would start at
+  // v1.3.0, a release newer than the one under test.
+  assert.deepEqual(pairs(await build("outside", "v1.2.99-nightly.2", pattern)), [
+    "nightly-20260803..v1.2.0",
+    "v1.1.0..nightly-20260803",
+  ]);
+});
+
 test("a forge release list outranks the CHANGELOG the clone happens to carry", async () => {
   const repo = await repoWithHistory();
   const snapshots = await buildSnapshots(

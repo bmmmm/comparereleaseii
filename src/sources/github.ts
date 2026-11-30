@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { run } from "../util.ts";
+import { tagScope } from "../watch-state.ts";
 import type { Commit, DiffFile, ReleaseData, RepoContext } from "../types.ts";
 
 /**
@@ -216,10 +217,11 @@ function tagMajor(tag: string): string | null {
   return tag.match(/\d+/)?.[0] ?? null;
 }
 
-// FIXME(tagPattern): a watch entry's tagPattern does not reach this base
-// pick — a same-prefix tag the config declared "not a release" can still
-// become the base a check diffs against. Scope note: docs/watchdog.md.
-export function pickBaseRelease(releases: GhRelease[], tag: string): string | null {
+export function pickBaseRelease(
+  releases: GhRelease[],
+  tag: string,
+  opts: { tagPattern?: string | null } = {},
+): string | null {
   const idx = releases.findIndex((r) => r.tag_name === tag);
   if (idx === -1) {
     throw new Error(
@@ -234,12 +236,17 @@ export function pickBaseRelease(releases: GhRelease[], tag: string): string | nu
   // the tag prefix, and within that, prefer the same major line.
   const prefix = tagPrefix(tag);
   const major = tagMajor(tag);
+  // A watch entry's tagPattern says which tags are releases at all, and the
+  // prefix rule cannot: a nightly tagged v1.2.99-nightly.3 and published
+  // without the prerelease flag shares v1.2.0's prefix and line.
+  const scope = tagScope(tag, opts.tagPattern);
   let prefixFallback: string | null = null;
   for (let i = idx + 1; i < releases.length; i++) {
     const r = releases[i];
     if (r.draft) continue;
     // For a stable release, compare against the previous stable one.
     if (!target.prerelease && r.prerelease) continue;
+    if (scope && !scope.test(r.tag_name)) continue;
     if (tagPrefix(r.tag_name) !== prefix) continue;
     if (tagMajor(r.tag_name) === major) return r.tag_name;
     // Nearest same-prefix release of another line — right when this is the
@@ -249,7 +256,7 @@ export function pickBaseRelease(releases: GhRelease[], tag: string): string | nu
   if (prefixFallback) return prefixFallback;
   if (releases.length >= 100) {
     throw new Error(
-      `No usable base among the latest 100 releases before ${tag} — earlier ones may exist beyond the page. Pass --base <tag> explicitly.`,
+      `No usable base among the latest 100 releases before ${tag}${scope ? ` matching tagPattern ${JSON.stringify(opts.tagPattern)}` : ""} — earlier ones may exist beyond the page. Pass --base <tag> explicitly.`,
     );
   }
   return null;
@@ -259,9 +266,10 @@ export function pickBaseRelease(releases: GhRelease[], tag: string): string | nu
 async function findBaseTag(
   repo: string,
   tag: string,
+  tagPattern: string | null | undefined,
 ): Promise<{ tag: string; notes: string } | null> {
   const releases = await ghJson<GhRelease[]>(`repos/${assertRepoSlug(repo)}/releases?per_page=100`);
-  const base = pickBaseRelease(releases, tag);
+  const base = pickBaseRelease(releases, tag, { tagPattern });
   if (!base) return null;
   // The list already carries every release's body — the carry-over check
   // costs no extra request here.
@@ -297,6 +305,7 @@ export async function loadGithubRelease(opts: {
   repo: string;
   tag?: string;
   base?: string;
+  tagPattern?: string | null;
 }): Promise<ReleaseData> {
   const warnings: string[] = [];
   const repo = assertRepoSlug(opts.repo);
@@ -314,19 +323,22 @@ export async function loadGithubRelease(opts: {
       .then((r) => r.body ?? "")
       .catch(() => undefined);
   } else {
-    const base = await findBaseTag(repo, headRef);
+    const base = await findBaseTag(repo, headRef, opts.tagPattern);
     if (base) {
       baseRef = base.tag;
       baseNotes = base.notes;
     } else {
+      const matching = tagScope(headRef, opts.tagPattern)
+        ? ` matching tagPattern ${JSON.stringify(opts.tagPattern)}`
+        : "";
       const root = await findRootCommit(repo, headRef).catch(() => null);
       if (!root) {
         throw new Error(
-          `${headRef} is ${opts.repo}'s first release, but no usable full-history base was found (single-commit history, unusual history shape, or a root deeper than ~300 commits). Pass --base <ref> explicitly or use a local clone (--local <path>).`,
+          `${headRef} is ${opts.repo}'s first release${matching}, but no usable full-history base was found (single-commit history, unusual history shape, or a root deeper than ~300 commits). Pass --base <ref> explicitly or use a local clone (--local <path>).`,
         );
       }
       warnings.push(
-        `No previous release before ${headRef} — treating it as the first release and checking against the full history (root ${root.slice(0, 10)}; the root commit itself is outside the compare range, use --local for full coverage).`,
+        `No previous release${matching} before ${headRef} — treating it as the first release and checking against the full history (root ${root.slice(0, 10)}; the root commit itself is outside the compare range, use --local for full coverage).`,
       );
       baseRef = root;
     }

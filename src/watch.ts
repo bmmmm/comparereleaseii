@@ -399,6 +399,7 @@ async function settingsFor(
     reverse: true,
     baseline: rc.baseline ?? 5,
     history: args.target ? args.target.history : githubHistory(rc.repo!),
+    tagPattern: rc.tagPattern,
     // Promises older than the base release live only here: the caller
     // carries every still-open one until a later diff resolves it — or
     // until it ages out as stale (checkPromises counts the carries).
@@ -459,10 +460,20 @@ async function loadAndAnalyzeRelease(args: {
   let context;
   let link: RepoLink | null;
   if (target) {
-    ({ data, context } = await loadForgeRelease(target, { head: rel.tag, base, notesFile }));
+    ({ data, context } = await loadForgeRelease(target, {
+      head: rel.tag,
+      base,
+      notesFile,
+      tagPattern: settings.tagPattern,
+    }));
     link = target.link;
   } else {
-    ({ data, context } = await loadGithubReleaseData(rc.repo!, { tag: rel.tag, base, notesFile }));
+    ({ data, context } = await loadGithubReleaseData(rc.repo!, {
+      tag: rel.tag,
+      base,
+      notesFile,
+      tagPattern: settings.tagPattern,
+    }));
     link = { base: `https://github.com/${rc.repo}`, style: "github" };
   }
   const report = await analyzeRelease(data, context, link, settings);
@@ -1285,7 +1296,7 @@ async function backfillLocked(config: WatchConfig, opts: BackfillOptions): Promi
       let deterministicFailure: string | null = null;
       if (gh) {
         try {
-          base = pickBaseRelease(gh, rel.tag) ?? undefined;
+          base = pickBaseRelease(gh, rel.tag, { tagPattern: rc.tagPattern }) ?? undefined;
         } catch (err) {
           deterministicFailure = (err as Error).message;
         }

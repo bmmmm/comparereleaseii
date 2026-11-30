@@ -9,6 +9,7 @@ import { newDependencies, opacityIssue } from "./deps.ts";
 import { sensitiveCategory } from "./metrics.ts";
 import { assertRepoSlug, ghApi, fetchCompare, type GhRelease } from "./sources/github.ts";
 import { changelogReleases, loadLocalRange } from "./sources/local.ts";
+import { tagScope } from "./watch-state.ts";
 import type { Commit, DiffFile } from "./types.ts";
 
 export interface ReleaseSnapshot {
@@ -95,10 +96,6 @@ export interface HistorySource {
   cacheKey: string;
   /** owner/repo — the dependency heuristics use it to spot a repo's own packages. */
   slug: string;
-  // FIXME(tagPattern): the --baseline history lists releases by its own
-  // draft/prerelease rule — a watch entry's tagPattern does not reach it,
-  // so a pattern-scoped entry's baseline can include tags the config
-  // declared "not a release". Scope note: docs/watchdog.md.
   listReleases(): Promise<HistoryRelease[]>;
   loadRange(base: string, head: string): Promise<{ commits: Commit[]; files: DiffFile[] }>;
 }
@@ -226,12 +223,16 @@ async function snapshotFor(
 /**
  * Snapshots of consecutive stable releases, newest first.
  * `before` restricts to releases strictly older than that tag (baseline use).
+ * `tagPattern` (a watch entry's) scopes the baseline of the release `before`
+ * names to the tags it declares releases (tagScope) — applied here, after
+ * listing, so every source obeys it the same way.
  */
 export async function buildSnapshots(
   source: HistorySource,
-  opts: { count: number; before?: string; concurrency?: number },
+  opts: { count: number; before?: string; concurrency?: number; tagPattern?: string | null },
 ): Promise<ReleaseSnapshot[]> {
-  const releases = await source.listReleases();
+  const scope = opts.before === undefined ? null : tagScope(opts.before, opts.tagPattern);
+  const releases = (await source.listReleases()).filter((r) => !scope || scope.test(r.tag));
   let start = 0;
   if (opts.before) {
     const i = releases.findIndex((r) => r.tag === opts.before);

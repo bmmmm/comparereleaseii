@@ -55,6 +55,8 @@ export interface CheckSettings {
   baseline: number;
   /** Where those releases come from — any forge, or null to skip the baseline. */
   history?: HistorySource | null;
+  /** A watch entry's tagPattern: the baseline admits only the tags it names. */
+  tagPattern?: string | null;
   /** Draft a release-note line for the highest-churn undocumented commits. */
   suggest?: boolean;
   /** Cap on how many uncovered commits get an LLM-drafted suggestion (cost bound). */
@@ -113,11 +115,11 @@ export interface GithubLoadDeps {
  */
 export async function loadGithubReleaseData(
   repo: string,
-  opts: { tag?: string; base?: string; notesFile?: string },
+  opts: { tag?: string; base?: string; notesFile?: string; tagPattern?: string | null },
   deps: GithubLoadDeps = { loadGithubRelease, fetchGithubContext, cloneDirFor, ensureClone, loadLocalRange },
 ): Promise<{ data: ReleaseData; context: RepoContext }> {
   let [data, context] = await Promise.all([
-    deps.loadGithubRelease({ repo, tag: opts.tag, base: opts.base }),
+    deps.loadGithubRelease({ repo, tag: opts.tag, base: opts.base, tagPattern: opts.tagPattern }),
     deps.fetchGithubContext(repo),
   ]);
 
@@ -251,7 +253,7 @@ export async function prepareForgeTarget(
  */
 export async function loadForgeRelease(
   t: ForgeTarget,
-  opts: { head?: string; base?: string; notesFile?: string } = {},
+  opts: { head?: string; base?: string; notesFile?: string; tagPattern?: string | null } = {},
 ): Promise<{ data: ReleaseData; context: RepoContext }> {
   let head = opts.head;
   let base = opts.base;
@@ -264,7 +266,9 @@ export async function loadForgeRelease(
       notes = release.body;
       // An explicit base always wins; otherwise the forge's own release
       // order beats "the tag before this one", which is what a clone can see.
-      base ??= pickBaseRelease(t.forge.releases, release.tag_name) ?? undefined;
+      base ??=
+        pickBaseRelease(t.forge.releases, release.tag_name, { tagPattern: opts.tagPattern }) ??
+        undefined;
       head ??= release.tag_name;
       console.error(
         `Published notes for ${release.tag_name} from the ${t.forge.kind} API at ${t.origin}.`,
@@ -287,6 +291,7 @@ export async function loadForgeRelease(
     // cannot know).
     publishedReleases: t.releases,
     repoLabel: t.slug ?? undefined,
+    tagPattern: opts.tagPattern,
   });
   const context = await localRepoContext(t.dir, data.headRef);
   return { data, context };
@@ -321,6 +326,7 @@ export async function analyzeRelease(
           count: s.baseline,
           before: data.headRef,
           concurrency: s.concurrency,
+          tagPattern: s.tagPattern,
         }).catch(
           (err: Error) => {
             data.warnings.push(

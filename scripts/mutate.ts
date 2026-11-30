@@ -1762,8 +1762,8 @@ const MUTANTS: Mutant[] = [
   {
     guard: "a stable head is never diffed against its own release candidate",
     file: "src/sources/local.ts",
-    find: "while (PRERELEASE_TAG.test(base)) {",
-    replace: "while (false) {",
+    find: "while ((stable && PRERELEASE_TAG.test(base)) ||",
+    replace: "while (false ||",
   },
   {
     guard: "HTML output escapes hostile refs and claim text",
@@ -3127,6 +3127,91 @@ const MUTANTS: Mutant[] = [
     file: "src/html.ts",
     find: "<li><code>${esc(p)}</code></li>",
     replace: "<li><code>${p}</code></li>",
+  },
+  // tagPattern scopes base and baseline
+  {
+    guard: "tagPattern: a release outside its entry's pattern keeps the line rules",
+    file: "src/watch-state.ts",
+    find: "return re.test(tag) ? re : null;",
+    replace: "return re;",
+  },
+  {
+    guard: "tagPattern: the base pick skips releases the pattern rules out",
+    file: "src/sources/github.ts",
+    find: "if (scope && !scope.test(r.tag_name)) continue;",
+    replace: "",
+  },
+  {
+    guard: "tagPattern: the GitHub path hands the pattern to the base pick",
+    file: "src/sources/github.ts",
+    find: "pickBaseRelease(releases, tag, { tagPattern })",
+    replace: "pickBaseRelease(releases, tag)",
+  },
+  {
+    guard: "tagPattern: loadGithubRelease looks for its base under the pattern",
+    file: "src/sources/github.ts",
+    find: "findBaseTag(repo, headRef, opts.tagPattern)",
+    replace: "findBaseTag(repo, headRef, null)",
+  },
+  {
+    guard: "tagPattern: the baseline admits only the tags the pattern names",
+    file: "src/history.ts",
+    find: ".filter((r) => !scope || scope.test(r.tag))",
+    replace: ".filter(() => true)",
+  },
+  {
+    guard: "tagPattern: the git-describe walk skips tags the pattern rules out",
+    file: "src/sources/local.ts",
+    find: " || (scope && !scope.test(base))) {",
+    replace: ") {",
+  },
+  {
+    guard: "tagPattern: the GitHub check forwards the pattern",
+    file: "src/check.ts",
+    find: "base: opts.base, tagPattern: opts.tagPattern })",
+    replace: "base: opts.base })",
+  },
+  {
+    guard: "tagPattern: the forge check picks its base under the pattern",
+    file: "src/check.ts",
+    find: "release.tag_name, { tagPattern: opts.tagPattern })",
+    replace: "release.tag_name)",
+  },
+  {
+    guard: "tagPattern: the forge check's describe walk gets the pattern",
+    file: "src/check.ts",
+    find: "repoLabel: t.slug ?? undefined,\n    tagPattern: opts.tagPattern,",
+    replace: "repoLabel: t.slug ?? undefined,",
+  },
+  {
+    guard: "tagPattern: analyzeRelease scopes the baseline",
+    file: "src/check.ts",
+    find: "concurrency: s.concurrency,\n          tagPattern: s.tagPattern,",
+    replace: "concurrency: s.concurrency,",
+  },
+  {
+    guard: "tagPattern: a watch entry's settings carry its pattern",
+    file: "src/watch.ts",
+    find: "githubHistory(rc.repo!),\n    tagPattern: rc.tagPattern,",
+    replace: "githubHistory(rc.repo!),",
+  },
+  {
+    guard: "tagPattern: watch hands the pattern to the forge load",
+    file: "src/watch.ts",
+    find: "tagPattern: settings.tagPattern,\n    }));\n    link = target.link;",
+    replace: "}));\n    link = target.link;",
+  },
+  {
+    guard: "tagPattern: watch hands the pattern to the GitHub load",
+    file: "src/watch.ts",
+    find: "tagPattern: settings.tagPattern,\n    }));\n    link = { base:",
+    replace: "}));\n    link = { base:",
+  },
+  {
+    guard: "tagPattern: backfill picks its GitHub base under the pattern",
+    file: "src/watch.ts",
+    find: "pickBaseRelease(gh, rel.tag, { tagPattern: rc.tagPattern })",
+    replace: "pickBaseRelease(gh, rel.tag)",
   },
 ];
 
