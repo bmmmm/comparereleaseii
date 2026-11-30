@@ -83,6 +83,16 @@ watch mode).
   carries a load warning before it counts anything, and compares two
   `git worktree` checkouts rather than the live tree, which moves under an
   edit.
+- **The clone cache is shared state, not a scratch repo.** Every check, and
+  every job that runs one on this machine, reads the `--filter=blob:none`
+  clones in the XDG cache (`<cache>/comparereleaseii/clones`). Each blob a git
+  command there fetches on demand lands in a promisor pack of its own, and
+  only the next check's `ensureClone` merges them. One overnight session of
+  whole-history `git log -S` searches and `--local` runs over old ranges left
+  ~14,600 packs there, and every git call of the checks after it spent
+  ~0.7 s listing them. Experiment on a copy — `cp -c -R <clone> <scratch>` on
+  macOS is an APFS clone and costs no space — and point `--local` or
+  `git -C` at the copy.
 - **Verdict spelling.** Internally and on the CLI it is `no-evidence`. The judge
   prompt asks the model for `no_evidence`, and `src/judge.ts` normalises both.
   This is intentional — do not "unify" it.
