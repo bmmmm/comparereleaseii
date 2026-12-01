@@ -471,9 +471,10 @@ esac
 
 test("loadGithubRelease: a commit the forge cut short is read whole from its diff; one it did not cut costs no second request", async (t) => {
   // The commit endpoint pages at 300 files and stops sending patches once
-  // its diff budget is spent, keeping the later files' counts. The hunks of
-  // those files are a claim's evidence, so such a commit is fetched again as
-  // a diff. The fake `gh` serves both media types and logs every request.
+  // its diff budget is spent, keeping most of the later files' counts. The
+  // hunks of those files are a claim's evidence, so such a commit is fetched
+  // again as a diff. The fake `gh` serves both media types and logs every
+  // request.
   const dir = await tempDir(t, "crii-gh-");
   const patched = (filename: string, lines: number) => ({
     filename,
@@ -492,9 +493,10 @@ test("loadGithubRelease: a commit the forge cut short is read whole from its dif
       .join("");
   const commits: Record<string, { json: unknown[]; diff?: string }> = {
     // Measured shape (nextcloud/desktop 171e4c8648): path order, about 1 MiB
-    // of patch, then files that kept their counts and lost their patch.
+    // of patch, then files that lost their patch, most keeping their counts
+    // (`wfp.rs` in sandbox-runtime 63bd1a6e82 read 0/0).
     cut: {
-      json: [patched("README.md", 200_000), counted("src/a.ts", 3), counted("src/b.ts", 1, 1)],
+      json: [patched("README.md", 200_000), counted("src/a.ts", 0), counted("src/b.ts", 1)],
       diff: diffOf([
         { path: "README.md", lines: 200_000 },
         { path: "src/a.ts", lines: 3 },
@@ -515,6 +517,15 @@ test("loadGithubRelease: a commit the forge cut short is read whole from its dif
     refused: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
     blank: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)], diff: "" },
     limited: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
+    // git quotes a non-ASCII path, and the parser skips a header it cannot
+    // read: 301 files in the diff parse to 300, as many as the JSON's page,
+    // with `docs/ä.md` gone. A count would take the diff.
+    quoted: {
+      json: [...Array.from({ length: 299 }, (_, i) => patched(`f${String(i).padStart(3, "0")}.ts`, 1)), patched("docs/ä.md", 1)],
+      diff:
+        diffOf(Array.from({ length: 300 }, (_, i) => ({ path: `f${String(i).padStart(3, "0")}.ts`, lines: 1 }))) +
+        `diff --git "a/docs/\\303\\244.md" "b/docs/\\303\\244.md"\nindex 1111111..2222222 100644\n--- "a/docs/\\303\\244.md"\n+++ "b/docs/\\303\\244.md"\n@@ -1 +1,2 @@\n x\n+y\n`,
+    },
   };
   for (const [sha, c] of Object.entries(commits)) {
     await writeFile(join(dir, `${sha}.json`), JSON.stringify({ files: c.json }));
@@ -577,7 +588,9 @@ esac
     );
     assert.equal((await data.commitFiles("oversize")).length, 2);
     assert.equal((await data.commitFiles("image")).length, 2);
-    for (const sha of ["refused", "blank"]) {
+    // Asked for in reverse sha order (refused, quoted, blank), so their
+    // warnings finish in the order a sort has to undo.
+    const jsonOnly = async (sha: string) =>
       assert.deepEqual(
         (await data.commitFiles(sha)).map((f) => [f.path, f.additions, Boolean(f.patch)]),
         [
@@ -586,17 +599,45 @@ esac
         ],
         `${sha}: no diff, so the JSON's files stand`,
       );
-    }
+    await jsonOnly("refused");
+    const quoted = await data.commitFiles("quoted");
+    assert.equal(quoted.length, 300);
+    assert.ok(quoted.some((f) => f.path === "docs/ä.md"), "a file the diff could not name is not dropped");
+    await jsonOnly("blank");
     await assert.rejects(
       () => data.commitFiles("limited"),
       (err: Error) => /rate limit/i.test(err.message),
       "a rate limit is no answer, so it does not pass for the JSON's partial list",
     );
+    // A cut diff can read as better documented, so keeping one says so and
+    // why — once per commit, and in sha order, not the order calls finish in.
+    await data.commitFiles("refused");
+    assert.deepEqual(
+      data.warnings.filter((w) => w.includes("could not be used")).map((w) => w.replace(/ — .*/, "")),
+      [
+        "Commit blank: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
+        "Commit quoted: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
+        "Commit refused: GitHub may have cut its diff short and the whole diff could not be used (gh: HTTP 502: Bad Gateway)",
+      ],
+      data.warnings.join("\n"),
+    );
     const diffRequests = (await readFile(log, "utf8"))
       .split("\n")
       .filter((l) => l.endsWith(" Accept: application/vnd.github.diff"))
       .map((l) => l.split(" ")[0].split("/").pop());
-    assert.deepEqual(diffRequests, ["cut", "page", "refused", "blank", "limited"], "only a cut commit is fetched twice");
+    assert.deepEqual(
+      diffRequests,
+      ["cut", "page", "refused", "quoted", "blank", "limited"],
+      "only a cut commit is fetched twice",
+    );
+    // The other way round: a later sha arriving after an earlier one goes last.
+    const again = await loadGithubRelease({ repo: "o/r", tag: "v2", base: "v1" });
+    for (const sha of ["quoted", "refused", "blank"]) await again.commitFiles(sha);
+    assert.deepEqual(
+      again.warnings.map((w) => w.split(":")[0]),
+      ["Commit blank", "Commit quoted", "Commit refused"],
+      again.warnings.join("\n"),
+    );
   } finally {
     process.env.PATH = previousPath;
   }

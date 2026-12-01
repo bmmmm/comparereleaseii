@@ -180,7 +180,8 @@ import {
  * (overall 81 unchanged), its two cut commits regaining 1,296 and 553
  * changed lines; nextcloud/desktop v33.0.6 keeps its scores. v0.0.65 and
  * GyulyVGC/sniffnet v1.5.1 are byte-identical — their cut commits are
- * merges, which the churn ratio skips — and so are the four validation rows
+ * merges the churn ratio knows by subject and skips, and the files they
+ * regain moved no claim's coverage — and so are the four validation rows
  * and the negative control.
  */
 export const SCORING_GENERATION = 9;

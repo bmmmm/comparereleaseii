@@ -2,7 +2,7 @@
 import { run } from "../util.ts";
 import { tagScope } from "../watch-state.ts";
 import { BENIGN_BINARY, OPAQUE_BINARY } from "../deps.ts";
-import { parseUnifiedDiff } from "./local.ts";
+import { gitReason, parseUnifiedDiff } from "./local.ts";
 import type { Commit, DiffFile, ReleaseData, RepoContext } from "../types.ts";
 
 /**
@@ -441,6 +441,10 @@ export async function loadGithubRelease(opts: {
   }
 
   const commitCache = new Map<string, Promise<DiffFile[]>>();
+  // Callers fan out, so commits finish in any order. The warnings of those
+  // kept on a cut diff go in sha order: identical input must give an
+  // identical report.
+  const keptShort: Array<{ sha: string; text: string }> = [];
   const commitFiles = (sha: string): Promise<DiffFile[]> => {
     let p = commitCache.get(sha);
     if (!p) {
@@ -450,14 +454,32 @@ export async function loadGithubRelease(opts: {
         if (!commitDiffShort(files)) return files;
         // The diff media type sends the whole commit in one answer, a merge
         // against its first parent as `git show` reads it locally. A rate
-        // limit is no answer; anything else keeps what the JSON did say.
+        // limit is no answer; anything else keeps what the JSON did say, and
+        // says so — a cut diff can read as better documented. The diff
+        // must name every file the JSON did: the parser skips a header it
+        // cannot read (a quoted non-ASCII path), and past 300 files a count
+        // would not notice.
+        let reason: string;
         try {
           const whole = parseUnifiedDiff(await ghText(["api", path, "-H", "Accept: application/vnd.github.diff"]));
-          return whole.length >= files.length ? whole : files;
+          const paths = new Set(whole.map((f) => f.path));
+          if (files.every((f) => paths.has(f.path))) return whole;
+          reason = "the diff does not name every file";
         } catch (err) {
           if (isRateLimited((err as Error).message)) throw err;
-          return files;
+          reason = gitReason(err as Error);
         }
+        const text = `Commit ${sha.slice(0, 10)}: GitHub may have cut its diff short and the whole diff could not be used (${reason}) — scored on what the commit endpoint sent; use a local clone (--local) for full coverage.`;
+        // keptShort stays sorted, so its first later sha is the next warning.
+        const at = keptShort.findIndex((k) => k.sha > sha);
+        if (at === -1) {
+          keptShort.push({ sha, text });
+          warnings.push(text);
+        } else {
+          warnings.splice(warnings.indexOf(keptShort[at].text), 0, text);
+          keptShort.splice(at, 0, { sha, text });
+        }
+        return files;
       });
       // A transient failure must not poison the cache for the rest of the
       // run — a later phase (coverage, suggest) may retry and succeed.
