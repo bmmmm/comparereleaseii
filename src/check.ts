@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { cloneDirFor } from "./paths.ts";
@@ -240,7 +241,10 @@ export async function prepareForgeTarget(
     history: cloneHistory({
       dir,
       slug: slug ?? basename(dir),
-      cacheKey: cloneUrl,
+      // Hashed and up front, as cloneDirFor does: safeSegment folds `o/r_x`
+      // and `o_r/x` to one segment and cuts long URLs, and two repos sharing
+      // a baseline measure one against the other's past releases.
+      cacheKey: `${createHash("sha256").update(cloneUrl).digest("hex").slice(0, 16)}:${cloneUrl}`,
       releases,
     }),
   };

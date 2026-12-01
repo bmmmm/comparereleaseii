@@ -3414,6 +3414,18 @@ const MUTANTS: Mutant[] = [
     find: '"-l", "--end-of-options", head]',
     replace: '"-l", head]',
   },
+  {
+    guard: "--repo-url keys the baseline cache by a hash — safeSegment cannot fold two clone URLs together",
+    file: "src/check.ts",
+    find: 'cacheKey: `${createHash("sha256").update(cloneUrl).digest("hex").slice(0, 16)}:${cloneUrl}`,',
+    replace: "cacheKey: cloneUrl,",
+  },
+  {
+    guard: "--repo-url leads the baseline cache key with its hash — the 120-character cut cannot drop it",
+    file: "src/check.ts",
+    find: 'cacheKey: `${createHash("sha256").update(cloneUrl).digest("hex").slice(0, 16)}:${cloneUrl}`,',
+    replace: 'cacheKey: `${cloneUrl}:${createHash("sha256").update(cloneUrl).digest("hex").slice(0, 16)}`,',
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up

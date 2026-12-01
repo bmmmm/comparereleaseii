@@ -4,17 +4,19 @@ import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   analyzeRelease,
   loadForgeRelease,
   loadGithubReleaseData,
+  prepareForgeTarget,
   type CheckSettings,
   type ComponentLoader,
   type ForgeTarget,
 } from "../src/check.ts";
 import { cloneHistory } from "../src/history.ts";
+import { safeSegment } from "../src/paths.ts";
 import type { ForgeListing } from "../src/sources/forge.ts";
 import type { DiffFile, ReleaseData, RepoContext } from "../src/types.ts";
 import { gitReason, loadLocalRange } from "../src/sources/local.ts";
@@ -789,4 +791,35 @@ test("an explicit notes file replaces the published notes on the GitHub route", 
   assert.equal(withFile.data.notes, "- Added `frobnicate` flag\n");
   const without = await loadGithubReleaseData("o/r", {}, deps);
   assert.equal(without.data.notes, releaseData().notes);
+});
+
+// The snapshot file name runs the key through safeSegment, which folds every
+// run of separators to `_` and cuts at 120 characters. Keyed by the bare URL,
+// `…/o/r_x` and `…/o_r/x` shared one baseline: the second repo was measured
+// against the first one's past releases.
+test("two clone URLs that fold to one path segment keep their own baseline cache", async (t) => {
+  const root = await tempDir(t, "crii-forge-key-");
+  const saved = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = join(root, "cache");
+  t.after(() => {
+    if (saved === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = saved;
+  });
+  // Past the cut as well, so a hash appended after the URL is lost to it.
+  const parent = join(root, "p".repeat(130));
+  const urls: string[] = [];
+  for (const path of [join(parent, "o", "r_x"), join(parent, "o_r", "x")]) {
+    await mkdir(path, { recursive: true });
+    const git = (...args: string[]) => exec("git", ["-C", path, ...args]);
+    await git("init", "-q");
+    await git("config", "user.email", "test@example.invalid");
+    await git("config", "user.name", "test");
+    await writeFile(join(path, "a.txt"), "a\n");
+    await git("add", "a.txt");
+    await git("commit", "-q", "-m", "first");
+    urls.push(`file://${path}`);
+  }
+  assert.equal(safeSegment(urls[0]), safeSegment(urls[1]), "the URLs no longer fold — the test proves nothing");
+  const [a, b] = await Promise.all(urls.map((u) => prepareForgeTarget(u, { forge: null })));
+  assert.notEqual(safeSegment(a.history.cacheKey), safeSegment(b.history.cacheKey));
 });
