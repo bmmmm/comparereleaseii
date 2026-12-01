@@ -3426,6 +3426,30 @@ const MUTANTS: Mutant[] = [
     find: 'cacheKey: `${createHash("sha256").update(cloneUrl).digest("hex").slice(0, 16)}:${cloneUrl}`,',
     replace: 'cacheKey: `${cloneUrl}:${createHash("sha256").update(cloneUrl).digest("hex").slice(0, 16)}`,',
   },
+  {
+    guard: "the release's tags reach a prompt only inside an UNTRUSTED RANGE block",
+    file: "src/judge.ts",
+    find: '${untrustedBlock("RANGE", `${opts.baseRef} -> ${opts.headRef}`)}',
+    replace: "${opts.baseRef} -> ${opts.headRef}",
+  },
+  {
+    guard: "the judge prompt's opening line names no tag — tags are fenced, never instructions",
+    file: "src/judge.ts",
+    find: "fact checker for ${opts.repoLabel}.\n",
+    replace: "fact checker for ${opts.repoLabel} (${opts.baseRef} -> ${opts.headRef}).\n",
+  },
+  {
+    guard: "the findings prompt's opening line names no tag — tags are fenced, never instructions",
+    file: "src/judge.ts",
+    find: "release of ${opts.repoLabel}, from diff evidence alone.",
+    replace: "release of ${opts.repoLabel} (${opts.baseRef} -> ${opts.headRef}), from diff evidence alone.",
+  },
+  {
+    guard: "the rollup prompt's opening line names no tag — tags are fenced, never instructions",
+    file: "src/judge.ts",
+    find: "summarizing a release of ${opts.repoLabel}.\n",
+    replace: "summarizing a release of ${opts.repoLabel} (${opts.baseRef} -> ${opts.headRef}).\n",
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up

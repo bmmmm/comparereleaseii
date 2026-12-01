@@ -572,7 +572,7 @@ test("first-party expansion never runs a findings pass for the child", async () 
   );
   assert.ok(findingsPrompts.length > 0, "the parent's own findings pass must run");
   assert.ok(
-    findingsPrompts.every((p) => p.includes("in a release of acme/app (")),
+    findingsPrompts.every((p) => p.includes("in a release of acme/app,")),
     "the child got its own findings pass — expansion folds into one line, it must not multiply the judge bill",
   );
 });
