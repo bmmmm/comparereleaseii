@@ -467,6 +467,10 @@ export async function loadGithubRelease(opts: {
         warnings.push(
           `Commit ${sha.slice(0, 10)}: GitHub may have cut its diff short and the whole diff could not be used (${reason}) — scored on what the commit endpoint sent; use a local clone (--local) for full coverage.`,
         );
+        // Part of the release went unread, as under a capped compare: the
+        // report says so without a reader matching warning text, and so
+        // does a parent's summary of this release as its component.
+        data.truncated = true;
         return files;
       });
       // A transient failure must not poison the cache for the rest of the
@@ -491,7 +495,7 @@ export async function loadGithubRelease(opts: {
     return p;
   };
 
-  return {
+  const data: ReleaseData = {
     repoLabel: repo,
     baseRef,
     headRef,
@@ -504,6 +508,7 @@ export async function loadGithubRelease(opts: {
     warnings,
     truncated,
   };
+  return data;
 }
 
 /** Repo calibration data — best effort, never fails the run. */

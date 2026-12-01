@@ -3567,6 +3567,12 @@ const MUTANTS: Mutant[] = [
     replace: "        String(\n          `Commit ${sha.slice(0, 10)}: GitHub may have cut",
   },
   {
+    guard: "a commit kept on its cut diff marks the release incomplete",
+    file: "src/sources/github.ts",
+    find: "        data.truncated = true;\n",
+    replace: "",
+  },
+  {
     guard: "a kept cut diff's warning says why",
     file: "src/sources/github.ts",
     find: "          reason = gitReason(err as Error);",

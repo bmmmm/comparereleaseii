@@ -592,6 +592,7 @@ esac
     );
     assert.equal((await data.commitFiles("oversize")).length, 2);
     assert.equal((await data.commitFiles("image")).length, 2);
+    assert.equal(data.truncated, false, "every commit so far was read whole");
     const jsonOnly = async (sha: string) =>
       assert.deepEqual(
         (await data.commitFiles(sha)).map((f) => [f.path, f.additions, Boolean(f.patch)]),
@@ -602,6 +603,7 @@ esac
         `${sha}: no diff, so the JSON's files stand`,
       );
     await jsonOnly("refused");
+    assert.equal(data.truncated, true, "a commit scored on part of its diff leaves the release incomplete");
     const quoted = await data.commitFiles("quoted");
     assert.equal(quoted.length, 301, "a quoted path is read from the diff");
     assert.ok(quoted.find((f) => f.path === "docs/ä.md")?.patch?.includes("+y"));
