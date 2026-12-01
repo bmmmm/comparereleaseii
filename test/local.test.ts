@@ -673,6 +673,10 @@ test("loadLocalRelease: a watch entry's tagPattern scopes the git-describe base 
   assert.deepEqual(first.warnings, [
     `No stable tag matching tagPattern ${JSON.stringify("^v0\\.2")} before v0.2.0 — treating it as the first release and checking against the full history.`,
   ]);
+  // describe names an annotated tag over a lightweight one on the same
+  // commit: the matching sibling must still be found there.
+  await git("tag", "-a", "nightly-20260805", "-m", "nightly", "v0.1.0");
+  assert.equal((await load("v0.2.0", "^v\\d")).baseRef, "v0.1.0");
 });
 
 test("added lines whose content starts with ++ or -- are still counted", () => {

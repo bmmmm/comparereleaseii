@@ -130,7 +130,7 @@ test("pickBaseRelease: no earlier release matching the tagPattern keeps the firs
     () => pickBaseRelease(page, "v1.0.0", { tagPattern: SEMVER_ONLY }),
     {
       message:
-        `No usable base among the latest 100 releases before v1.0.0 matching tagPattern ${JSON.stringify(SEMVER_ONLY)} — ` +
+        `No usable base matching tagPattern ${JSON.stringify(SEMVER_ONLY)} among the latest 100 releases before v1.0.0 — ` +
         "earlier ones may exist beyond the page. Pass --base <tag> explicitly.",
     },
   );

@@ -201,7 +201,8 @@ export async function fetchCompare(
 /**
  * Pick the base release from a (newest-first) release list, or null when the
  * target is effectively the repo's first release: no earlier entry at all,
- * only drafts (never published), or a stable following only prereleases
+ * only drafts (never published), only tags the watch entry's tagPattern
+ * rules out, or a stable following only prereleases
  * (its notes describe everything since the last stable — which is nothing).
  * Throws when the page is full — earlier releases may exist beyond it, so
  * "first release" cannot be asserted.
@@ -256,7 +257,7 @@ export function pickBaseRelease(
   if (prefixFallback) return prefixFallback;
   if (releases.length >= 100) {
     throw new Error(
-      `No usable base among the latest 100 releases before ${tag}${scope ? ` matching tagPattern ${JSON.stringify(opts.tagPattern)}` : ""} — earlier ones may exist beyond the page. Pass --base <tag> explicitly.`,
+      `No usable base${scope ? ` matching tagPattern ${JSON.stringify(opts.tagPattern)}` : ""} among the latest 100 releases before ${tag} — earlier ones may exist beyond the page. Pass --base <tag> explicitly.`,
     );
   }
   return null;

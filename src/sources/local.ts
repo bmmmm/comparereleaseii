@@ -495,7 +495,19 @@ export async function loadLocalRelease(opts: {
       // notes describe everything since the last stable.
       const stable = !PRERELEASE_TAG.test(head);
       while ((stable && PRERELEASE_TAG.test(base)) || (scope && !scope.test(base))) {
-        base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${base}^`])).trim();
+        // describe names one tag per commit, an annotated one first: the
+        // release the pattern admits can share its commit with the nightly
+        // named here, and the parent commit is already past it. ^{commit},
+        // because an annotated tag's name resolves to the tag object.
+        const sibling: string | undefined = scope
+          ? (await git(opts.repo, ["tag", "--points-at", `${base}^{commit}`]))
+              .split("\n")
+              .map((t) => t.trim())
+              .find((t) => t !== "" && scope.test(t) && !(stable && PRERELEASE_TAG.test(t)))
+          : undefined;
+        base =
+          sibling ??
+          (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${base}^`])).trim();
       }
     } catch {
       warnings.push(

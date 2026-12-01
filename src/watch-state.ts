@@ -437,9 +437,10 @@ export function eligibleRelease(
 /**
  * The tagPattern a check of `tag` picks its base and its --baseline history
  * under — the same "which tags are releases" rule the pickers apply. Null
- * when the pattern does not admit `tag` itself: that release was asked for
- * outside the pattern, which then describes another line, and filtering its
- * base and history by it would leave them empty or newer than the release.
+ * when the pattern does not admit `tag` itself. Watch never checks such a
+ * release, but the loaders that take a pattern are exported: filtering a
+ * release's base and history by a pattern that rules out the release itself
+ * would leave them empty, or newer than the release.
  */
 export function tagScope(tag: string, tagPattern: string | null | undefined): RegExp | null {
   if (tagPattern == null) return null;

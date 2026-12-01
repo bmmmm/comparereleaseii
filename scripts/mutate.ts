@@ -3166,6 +3166,12 @@ const MUTANTS: Mutant[] = [
     replace: ") {",
   },
   {
+    guard: "tagPattern: the walk finds a matching tag on the commit describe named",
+    file: "src/sources/local.ts",
+    find: "base =\n          sibling ??\n",
+    replace: "base =\n",
+  },
+  {
     guard: "tagPattern: the GitHub check forwards the pattern",
     file: "src/check.ts",
     find: "base: opts.base, tagPattern: opts.tagPattern })",

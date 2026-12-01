@@ -256,12 +256,17 @@ invalid pattern is rejected when the config loads, with the entry named;
 pattern scopes what a check compares against: the base release (from the
 release list, and on a forge entry from the clone's tags when that list holds
 no base) and the `--baseline` history skip non-matching tags, on top of their
-own rules (tag prefix, prerelease exclusion). So a `v1.2.99-nightly.3`
-published as a full release never becomes `v1.3.0`'s base. When no earlier
-release matches, the check runs as a first release against the full history
-and the warning names the pattern. Tag names are input the watched repo
-chooses, so prefer anchored, simple patterns (`^v\\d`) over nested
-quantifiers.
+own rules (tag prefix, prerelease exclusion). So under
+`"^v\\d+\\.\\d+\\.\\d+$"` a `v1.2.99-nightly.3` published as a full release
+never becomes `v1.3.0`'s base (`"^v\\d"` still admits it). When no earlier
+release matches, the check is treated like the repo's first release (same
+rules, same limits) and the message names the pattern. One limit is new:
+when the watch poll of a GitHub or GitLab entry looks for a base, it reads
+only the newest 100 releases. If the pattern rules out all of them, the
+check fails with a message naming the pattern instead of falling back to a
+nightly. Backfill reads deeper and is not affected. Tag names are input the
+watched repo chooses, so prefer anchored, simple patterns (`^v\\d`) over
+nested quantifiers.
 `minCoverage` flags a release whose completeness score (the share of
 changed lines the notes cover) is below the number — the same gate as the
 CLI's `--min-coverage`.

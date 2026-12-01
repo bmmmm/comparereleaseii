@@ -55,7 +55,7 @@ export interface CheckSettings {
   baseline: number;
   /** Where those releases come from — any forge, or null to skip the baseline. */
   history?: HistorySource | null;
-  /** A watch entry's tagPattern: the baseline admits only the tags it names. */
+  /** A watch entry's tagPattern: the base pick and the baseline admit only the tags it names. */
   tagPattern?: string | null;
   /** Draft a release-note line for the highest-churn undocumented commits. */
   suggest?: boolean;
