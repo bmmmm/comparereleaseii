@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { run, sliceHeadingSection } from "../util.ts";
-import { extractPrNumbers } from "./github.ts";
+import { EMPTY_BLOB, extractPrNumbers } from "./github.ts";
 import { tagScope } from "../watch-state.ts";
 import type { Commit, DiffFile, ReleaseData, RepoContext } from "../types.ts";
 
@@ -59,6 +59,10 @@ export function parseUnifiedDiff(diff: string): DiffFile[] {
     if (/^new file mode/m.test(chunk)) status = "added";
     else if (/^deleted file mode/m.test(chunk)) status = "removed";
     else if (/^rename from /m.test(chunk)) status = "renamed";
+    // An empty file is 0/0 without a hunk, like a binary; only its blob id
+    // tells them apart — the side that exists, as the GitHub source reads it.
+    const ids = chunk.match(/^index ([0-9a-f]+)\.\.([0-9a-f]+)/m);
+    const empty = ids?.[status === "removed" ? 1 : 2] === EMPTY_BLOB;
     // Count only inside the hunks: before the first @@ live the +++/--- file
     // headers, and a bare startsWith("+++") guard also ate added lines whose
     // content starts with "++" (`++i;` arrives as `+++i;`).
@@ -77,6 +81,7 @@ export function parseUnifiedDiff(diff: string): DiffFile[] {
       additions,
       deletions,
       patch: hunkStart === -1 ? undefined : chunk.slice(hunkStart + 1),
+      ...(empty ? { empty: true } : {}),
     });
   }
   return files;
@@ -328,11 +333,15 @@ export async function loadLocalRange(
 ): Promise<Pick<ReleaseData, "commits" | "files" | "commitFiles" | "prefetchCommitFiles">> {
   // The empty tree is not a commit: list every commit up to head and diff
   // two-dot (three-dot needs a merge base, which a tree cannot have).
+  // --full-index: parseUnifiedDiff knows an empty file by its whole blob id.
+  // The default `index` line carries only an abbreviated one, and matching
+  // that prefix instead would let the release's author grind a binary to it.
   const [commits, diff] = await Promise.all([
     loadCommits(repo, base === EMPTY_TREE ? "" : base, head),
     git(repo, [
       "diff",
       "--patch",
+      "--full-index",
       "--no-color",
       // parseUnifiedDiff reads `a/` and `b/`; diff.noprefix or
       // diff.srcPrefix in the user's config would otherwise drop every file.
@@ -357,6 +366,7 @@ export async function loadLocalRange(
       p = git(repo, [
         "show",
         "--patch",
+        "--full-index",
         "--no-color",
         "--src-prefix=a/",
         "--dst-prefix=b/",

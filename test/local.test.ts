@@ -4,8 +4,10 @@ import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { opacityIssue } from "../src/deps.ts";
+import type { DiffFile } from "../src/types.ts";
 import {
   assertCloneUrl,
   ensureClone,
@@ -886,4 +888,46 @@ test("commitFiles reads a merge commit against its first parent, as the GitHub s
   assert.ok(files[0]!.patch?.includes("+topic"));
   const plain = await range.commitFiles(range.commits.find((c) => c.subject === "topic commit")!.sha);
   assert.deepEqual(plain.map((f) => f.path), ["t.txt"]);
+});
+
+test("an empty file in a clone's diff is not an opaque change; a binary still is", async (t) => {
+  const repo = await tempDir(t, "crii-local-test-");
+  const git = (...args: string[]) => exec("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  await writeFile(join(repo, "a.txt"), "first\n");
+  await writeFile(join(repo, "gone"), "");
+  await writeFile(join(repo, "payload"), "");
+  await git("add", ".");
+  await git("commit", "-q", "-m", "first commit");
+  await git("tag", "v1");
+  await mkdir(join(repo, "docs"));
+  await mkdir(join(repo, "tools"));
+  const elf = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1, 0, 2]);
+  await writeFile(join(repo, "docs", ".nojekyll"), "");
+  await writeFile(join(repo, "tools", "helper"), elf);
+  // Was empty, now a binary: the old blob is the empty one, the new is not.
+  await writeFile(join(repo, "payload"), elf);
+  await writeFile(join(repo, "a.txt"), "second\n");
+  await git("add", ".");
+  await git("commit", "-q", "-m", "second commit");
+  await git("tag", "v2");
+  // On its own commit: beside the added empty file, git pairs the two as a rename.
+  await git("rm", "-q", "gone");
+  await git("commit", "-q", "-m", "third commit");
+
+  // Both are 0/0 without a hunk; only the blob id (the old one for a removed
+  // file) says the empty files have nothing in them to review.
+  const opaque = (files: DiffFile[]) => files.map((f) => [f.path, opacityIssue(f)]).filter(([, o]) => o);
+  const binaries = [
+    ["payload", "no reviewable patch"],
+    ["tools/helper", "no reviewable patch"],
+  ];
+  const range = await loadLocalRange(repo, "v1", "v2");
+  assert.deepEqual(opaque(range.files), binaries);
+  const added = await range.commitFiles(range.commits[0]!.sha);
+  assert.deepEqual(opaque(added), binaries);
+  const removed = await range.commitFiles((await git("rev-parse", "HEAD")).stdout.trim());
+  assert.deepEqual(removed.map((f) => [f.path, f.status, opacityIssue(f)]), [["gone", "removed", null]]);
 });

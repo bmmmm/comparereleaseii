@@ -3517,6 +3517,36 @@ const MUTANTS: Mutant[] = [
     find: "f.sha === EMPTY_BLOB ? { empty: true } : {}",
     replace: "{}",
   },
+  {
+    guard: "an empty file in a clone's diff is marked empty",
+    file: "src/sources/local.ts",
+    find: "      ...(empty ? { empty: true } : {}),\n",
+    replace: "",
+  },
+  {
+    guard: "a removed empty file is known by its old blob",
+    file: "src/sources/local.ts",
+    find: 'ids?.[status === "removed" ? 1 : 2]',
+    replace: "ids?.[2]",
+  },
+  {
+    guard: "a modified empty file is known by its new blob",
+    file: "src/sources/local.ts",
+    find: 'status === "removed" ? 1 : 2',
+    replace: 'status === "added" ? 2 : 1',
+  },
+  {
+    guard: "a clone's range diff names whole blob ids",
+    file: "src/sources/local.ts",
+    find: '      "diff",\n      "--patch",\n      "--full-index",\n',
+    replace: '      "diff",\n      "--patch",\n',
+  },
+  {
+    guard: "a clone's commit diff names whole blob ids",
+    file: "src/sources/local.ts",
+    find: '        "show",\n        "--patch",\n        "--full-index",\n',
+    replace: '        "show",\n        "--patch",\n',
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up
