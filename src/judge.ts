@@ -543,8 +543,8 @@ export function buildJudgePrompt(opts: {
     .map((h) => `--- ${h.path}\n${h.hunk}`)
     .join("\n\n");
   // A small anchored commit is sent whole (`selectHunks`), and for it
-  // "pre-filtered by relevance" would be false. Every other prompt keeps the
-  // wording byte for byte, and with it its verdict-cache entries.
+  // "pre-filtered by relevance" would be false. Every other prompt keeps this
+  // heading byte for byte.
   const evidenceHead = opts.wholeCommit
     ? "Diff evidence (all of the linked commits' diff that could be loaded, changelog files left out — not a relevance selection):"
     : "Candidate diff evidence (may be incomplete — it was pre-filtered by relevance):";
