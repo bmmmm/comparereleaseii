@@ -16,8 +16,9 @@ All notable changes to comparereleaseii are documented here. The format follows 
   opaque changes 86 → 0, overall 45 → 83 (ce7c554, d6faed5, 84524f9).
 - **Empty files are no longer opaque changes,** on the API and the clone
   paths: git's empty blob id tells an added or removed empty file from a
-  binary. A file the release emptied still is one, since its lost content
-  went unseen (ce7c554, d6faed5, e7daa8c).
+  binary. A file the release emptied keeps the flag where no patch shows
+  what it lost (past GitHub's cut, or a binary) (ce7c554, d6faed5,
+  e7daa8c).
 - **A Vitest/Jest snapshot counts as a test, not source.**
   `__snapshots__/X.spec.ts.snap` filled the source row of the rollup, and
   under `auth/` it was marked auth/crypto, so it could raise the critical
