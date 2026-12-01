@@ -13,6 +13,7 @@ import {
   extractChangelogSection,
   loadLocalRange,
   loadLocalRelease,
+  localRepoContext,
   EMPTY_TREE,
 } from "../src/sources/local.ts";
 
@@ -196,6 +197,47 @@ test("a tag shaped like a git option is read as a revision, never as an option",
   for (const written of [`${sink}..v1.1.0`, `${sink}...v1.1.0`]) {
     await assert.rejects(stat(written), { code: "ENOENT" }, `git wrote ${written}`);
   }
+});
+
+// The describe walk and the language census name the release's tags too. As
+// an option, `--exclude=zz^` made describe answer for HEAD instead of the
+// parent, so the base became the head itself and the release checked an
+// empty range; ls-tree refused the option and the languages went missing.
+test("a dash-shaped tag cannot redirect the base walk or blank the languages", async (t) => {
+  const repo = await tempDir(t, "crii-local-dash-walk-");
+  const git = (...args: string[]) => exec("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  const notesFile = join(repo, "NOTES.md");
+  await writeFile(notesFile, "- Second\n");
+  await writeFile(join(repo, "a.ts"), "export const a = 1;\n");
+  await git("add", "a.ts");
+  await git("commit", "-q", "-m", "first commit");
+  await git("tag", "v1.0.0");
+  await writeFile(join(repo, "b.ts"), "export const b = 2;\n");
+  await git("add", "b.ts");
+  await git("commit", "-q", "-m", "second commit");
+  await git("update-ref", "refs/tags/--exclude=zz", "HEAD");
+
+  const head = await loadLocalRelease({ repo, head: "--exclude=zz", notesFile });
+  assert.equal(head.baseRef, "v1.0.0");
+  assert.deepEqual(head.commits.map((c) => c.subject), ["second commit"]);
+
+  const dashed = await localRepoContext(repo, "--exclude=zz");
+  assert.ok(dashed.languages, "ls-tree read the tag as an option");
+  assert.deepEqual(dashed.languages, (await localRepoContext(repo, "HEAD")).languages);
+
+  // Stable head, rc parent: the walk steps past `--exclude=zz-rc1` by
+  // describing its parent, which as an option would have named v1.1.0.
+  await git("update-ref", "-d", "refs/tags/--exclude=zz");
+  await git("update-ref", "refs/tags/--exclude=zz-rc1", "HEAD");
+  await writeFile(join(repo, "c.ts"), "export const c = 3;\n");
+  await git("add", "c.ts");
+  await git("commit", "-q", "-m", "third commit");
+  await git("tag", "v1.1.0");
+  const walked = await loadLocalRelease({ repo, head: "v1.1.0", notesFile });
+  assert.equal(walked.baseRef, "v1.0.0");
 });
 
 // Diff prefixes are a user preference. With diff.noprefix the headers read

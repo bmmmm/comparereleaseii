@@ -3396,6 +3396,24 @@ const MUTANTS: Mutant[] = [
     find: '        "--src-prefix=a/",\n        "--dst-prefix=b/",\n        "--format=",',
     replace: '        "--format=",',
   },
+  {
+    guard: "a dash-shaped head tag is a revision to git describe — the base is its parent's tag",
+    file: "src/sources/local.ts",
+    find: '"--end-of-options", `${head}^`]',
+    replace: "`${head}^`]",
+  },
+  {
+    guard: "a dash-shaped rc base is a revision to git describe — the walk steps past it",
+    file: "src/sources/local.ts",
+    find: '"--end-of-options", `${base}^`]',
+    replace: "`${base}^`]",
+  },
+  {
+    guard: "a dash-shaped head tag is a revision to git ls-tree — the languages survive",
+    file: "src/sources/local.ts",
+    find: '"-l", "--end-of-options", head]',
+    replace: '"-l", head]',
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up

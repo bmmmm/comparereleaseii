@@ -214,7 +214,8 @@ const EXT_LANG: Record<string, string> = {
 /** Repo calibration data from the local checkout — best effort, never throws. */
 export async function localRepoContext(repo: string, head: string): Promise<RepoContext> {
   try {
-    const tree = await git(repo, ["ls-tree", "-r", "-l", head]);
+    // The release names its head tag, and a leading dash is an option to git.
+    const tree = await git(repo, ["ls-tree", "-r", "-l", "--end-of-options", head]);
     const languages: Record<string, number> = {};
     let codeBytes = 0;
     for (const line of tree.split("\n")) {
@@ -501,7 +502,9 @@ export async function loadLocalRelease(opts: {
   if (!base) {
     const scope = tagScope(head, opts.tagPattern);
     try {
-      base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${head}^`])).trim();
+      // Tag names are the release's: `--exclude=…^` would be an option and
+      // describe HEAD instead of the head's parent.
+      base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", "--end-of-options", `${head}^`])).trim();
       // The GitHub path never baselines a stable release against an rc
       // (pickBaseRelease skips prereleases for stable targets) — the clone
       // path must not either, or the diff shrinks to rc..stable while the
@@ -532,7 +535,7 @@ export async function loadLocalRelease(opts: {
           base = sibling;
           break;
         }
-        base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${base}^`])).trim();
+        base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", "--end-of-options", `${base}^`])).trim();
       }
     } catch {
       warnings.push(
