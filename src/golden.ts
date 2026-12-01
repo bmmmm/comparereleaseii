@@ -150,7 +150,7 @@ export async function addGoldenCase(
   }
 
   const data = opts.load ? await opts.load(report) : await reloadRelease(report, opts.local);
-  const { hunks, allPaths } = await claimEvidence(data, result.claim, EVIDENCE);
+  const { hunks, allPaths, whole } = await claimEvidence(data, result.claim, EVIDENCE);
   if (!hunks.length) {
     // Without the material there is no question, and a case whose hunks are
     // empty grades a model on nothing — it would pass or fail on the prompt
@@ -176,6 +176,7 @@ export async function addGoldenCase(
     // release still leave five files the hunks never show. Bounded — a
     // 3000-file release must not become the fixture.
     ...(allPaths.some((p) => !shown.has(p)) ? { allPaths: allPaths.slice(0, 200) } : {}),
+    ...(whole ? { wholeCommit: true } : {}),
     expected: [opts.verdict],
     lifted: {
       repo: report.repoLabel,

@@ -259,6 +259,19 @@ const needEngine = (round2: string) => ({
 const verdictJson = (v: string) =>
   `{"verdict":"${v}","confidence":0.9,"files":[],"reasoning":"stub"}`;
 
+test("calibration words a whole-commit case the way production words a whole anchored commit", async () => {
+  const prompts: string[] = [];
+  await runCalibration({ name: "capture", judge: async (prompt: string) => {
+    prompts.push(prompt);
+    return verdictJson("partial");
+  } }, 8);
+  const whole = prompts.find((p) => p.includes("tab-expanded column (#62063"))!;
+  assert.match(whole, /^Diff evidence \(all of the linked commits' diff/m);
+  assert.doesNotMatch(whole, /pre-filtered by relevance/);
+  const ranked = prompts.find((p) => p.includes("Send Access-Count Bypass"))!;
+  assert.match(ranked, /^Candidate diff evidence \(may be incomplete — it was pre-filtered by relevance\):/m);
+});
+
 test("calibration serves a round-1 need and grades the final verdict", async () => {
   const cal = await runCalibration(needEngine(verdictJson("no_evidence")), 8);
   const byName = new Map(cal.outcomes.map((o) => [o.name, o]));

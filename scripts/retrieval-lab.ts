@@ -49,7 +49,8 @@ export interface Dataset {
 }
 export interface SampleRule {
   split: "development" | "holdout";
-  /** Smallest pool worth measuring: at or below maxHunks every arm selects everything. */
+  /** Smallest pool worth measuring: at or below maxHunks every arm selects everything
+   * (the baseline arm included: it keeps the six-hunk cap on anchored pools, see prepare). */
   minPool: number;
   /** A labeler must read the whole pool; above this it cannot be labeled honestly. */
   maxPoolChars: number;
@@ -496,7 +497,9 @@ async function prepare(reportsDir: string, releases: number, claims: number, tar
         }
         const candidates = candidatesFor(pool);
         if (!excluded && !candidates.length) excluded = "empty-pool";
-        const baseline = await claimEvidence(releaseData, claim, data.budget);
+        // Six selections like the other arms: production sends an anchored pool
+        // that fits the budget whole, and a whole pool ranks nothing.
+        const baseline = await claimEvidence(releaseData, claim, { ...data.budget, capAnchored: true });
         assert.equal(releaseData.warnings.length, 0, "Source emitted load warnings");
         const lexicalOrder = (k: number) => lexicalFill(candidates, rankHunks(claim, pool, k));
         const extended = lexicalOrder(data.budget.maxHunks);

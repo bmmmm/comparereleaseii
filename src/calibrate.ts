@@ -84,6 +84,9 @@ export interface GoldenCase {
    * hunks omit — without it the need protocol has nothing to request.
    */
   allPaths?: string[];
+  /** The hunks are an anchored commit's whole diff, sent unranked — the
+   * prompt then says so, as production's does. Set by `--add-golden`. */
+  wholeCommit?: boolean;
   expected: string[];
   /**
    * What the final verdict must be after a round-1 `need` is served (same
@@ -207,6 +210,7 @@ export async function runCalibration(engine: JudgeEngine, concurrency = 4): Prom
         // calibration that hides it cannot measure need vs. need-misuse.
         allPaths: gc.allPaths ?? gc.hunks.map((h) => h.path),
         allowNeed,
+        wholeCommit: gc.wholeCommit,
       });
     const prompt = promptFor(true);
     const t0 = performance.now();

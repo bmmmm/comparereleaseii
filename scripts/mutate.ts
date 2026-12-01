@@ -3305,6 +3305,42 @@ const MUTANTS: Mutant[] = [
     find: "allPaths.some((p) => !shown.has(p))",
     replace: "allPaths.length > hunks.length",
   },
+  {
+    guard: "small anchored commit keeps its evidence: the prompt says whole for a whole commit, pre-filtered for a pick",
+    file: "src/judge.ts",
+    find: "const evidenceHead = opts.wholeCommit",
+    replace: "const evidenceHead = !opts.wholeCommit",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: only an anchored commit sent whole is worded whole",
+    file: "src/verify.ts",
+    find: "wholeCommit: whole &&",
+    replace: "wholeCommit: true &&",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a need round that cuts the commit is a selection again",
+    file: "src/verify.ts",
+    find: "wholeCommit: whole && selected.every((s) => hunks.some((h) => h.path === s.path && h.hunk === s.hunk)),",
+    replace: "wholeCommit: whole,",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a lifted whole commit is marked whole",
+    file: "src/golden.ts",
+    find: "...(whole ? { wholeCommit: true } : {}),",
+    replace: "...({}),",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: calibration words a whole-commit case as production does",
+    file: "src/calibrate.ts",
+    find: "wholeCommit: gc.wholeCommit,",
+    replace: "wholeCommit: false,",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: capAnchored keeps the lab baseline at six",
+    file: "src/verify.ts",
+    find: "!opts.capAnchored &&",
+    replace: "true &&",
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up

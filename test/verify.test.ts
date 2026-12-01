@@ -539,7 +539,7 @@ test("a changelog-only commit does not become evidence for a vague claim", async
     judgeMode: "auto", engine, escalateEngine: null, concurrency: 1, maxHunks: 4, maxEvidenceChars: 10000,
   });
   assert.equal(result.verdict, "no-evidence");
-  const claimPrompts = prompts.filter((p) => p.includes("Candidate diff evidence"));
+  const claimPrompts = prompts.filter((p) => /^(Candidate diff|Diff) evidence \(/m.test(p));
   assert.ok(claimPrompts.length > 0);
   for (const p of claimPrompts) {
     assert.ok(!p.includes("--- CHANGELOG.md"), "changelog hunk leaked into judge evidence");
@@ -2157,6 +2157,20 @@ const tabRelease = (commits: Commit[]) => ({
   repoLabel: "zed-industries/zed", baseRef: "v1.13.1", headRef: "v1.13.2", notes: "",
   commits, files: TAB_FILES, commitFiles: async () => TAB_FILES, warnings: [] as string[],
 });
+const WHOLE_HEAD = "Diff evidence (all of the linked commits' diff that could be loaded, changelog files left out — not a relevance selection):";
+const RANKED_HEAD = "Candidate diff evidence (may be incomplete — it was pre-filtered by relevance):";
+/** The judge prompts one claim produces against a stub that answers each in turn. */
+async function tabPrompts(data: Parameters<typeof verifyClaims>[0], cl: Claim, maxEvidenceChars: number, answers: string[]) {
+  const prompts: string[] = [];
+  await verifyClaims(data, [cl], {
+    judgeMode: "all", concurrency: 1, maxHunks: 6, maxEvidenceChars, escalateEngine: null,
+    engine: { name: "capture", judge: async (p: string) => {
+      prompts.push(p);
+      return answers[prompts.length - 1] ?? '{"verdict":"partial","confidence":0.5,"files":[],"reasoning":"r"}';
+    } },
+  });
+  return prompts;
+}
 /** What the six-hunk cap hands over — the selection every route made before. */
 const topSix = (cl: Claim, budget: number) =>
   capHunks(rankHunks(cl, TAB_FILES, 6), budget).map(({ path, hunk }) => ({ path, hunk }));
@@ -2189,6 +2203,32 @@ test("a small anchored commit reaches the judge whole, not cut to six hunks", as
   for (const h of TAB_HUNKS) assert.ok(prompts[0].includes(h.hunk), `judge never saw ${h.hunk.split("\n")[0]}`);
 });
 
+test("the prompt calls a whole anchored commit what it is, and a ranked selection pre-filtered", async () => {
+  const [whole] = await tabPrompts(tabRelease([TAB_COMMIT]), TAB_CLAIM, 20000, []);
+  assert.ok(whole.includes(WHOLE_HEAD) && !whole.includes(RANKED_HEAD), "a fitting anchored commit is not a relevance pick");
+  const [over] = await tabPrompts(tabRelease([TAB_COMMIT]), TAB_CLAIM, TAB_FIT - 1, []);
+  assert.ok(over.includes(RANKED_HEAD) && !over.includes(WHOLE_HEAD), "one character over, it is ranked again");
+  const unanchored = claim("Fixed a panic when selections are added by tab-expanded column");
+  const [release] = await tabPrompts(tabRelease([]), unanchored, 20000, []);
+  assert.ok(release.includes(RANKED_HEAD) && !release.includes(WHOLE_HEAD), "an unanchored pool is always a pick");
+});
+
+test("after a need round the prompt is whole only while every hunk of the commit is still in it", async () => {
+  // The requested file goes first and the budget cuts from the end: a small
+  // one leaves the commit intact, one the size of the budget pushes it out.
+  for (const [lines, head] of [[3, WHOLE_HEAD], [700, RANKED_HEAD]] as const) {
+    const wanted = { path: "crates/editor/src/editor.rs", status: "modified", additions: lines, deletions: 0,
+      patch: "@@ -1,1 +1,700 @@\n" + "+    // filler to take the evidence budget\n".repeat(lines) };
+    const files = [...TAB_FILES, wanted];
+    const data = { ...tabRelease([TAB_COMMIT]), files, commitFiles: async () => TAB_FILES };
+    const prompts = await tabPrompts(data, TAB_CLAIM, 20000, ['{"need":["crates/editor/src/editor.rs"]}']);
+    assert.equal(prompts.length, 2);
+    assert.ok(prompts[0].includes(WHOLE_HEAD));
+    assert.ok(prompts[1].includes("filler to take the evidence budget"), "the requested file was served");
+    assert.ok(prompts[1].includes(head), `${lines} lines requested`);
+  }
+});
+
 test("an anchored commit one character over the budget keeps the ranked six", async () => {
   const at = await claimEvidence(tabRelease([TAB_COMMIT]), TAB_CLAIM, { maxHunks: 6, maxEvidenceChars: TAB_FIT });
   assert.equal(at.hunks.length, 12, "a commit that fits the budget exactly is whole");
@@ -2210,6 +2250,12 @@ test("a changelog edit in the anchored commit does not count against the fit —
   const { hunks } = await claimEvidence(data, TAB_CLAIM, { maxHunks: 6, maxEvidenceChars: 20000 });
   assert.equal(hunks.length, 12);
   assert.ok(!hunks.some((h) => h.path === "CHANGELOG.md"));
+});
+
+test("capAnchored keeps the six-hunk cap on a fitting anchored commit — the retrieval lab's baseline arm", async () => {
+  const capped = await claimEvidence(tabRelease([TAB_COMMIT]), TAB_CLAIM, { maxHunks: 6, maxEvidenceChars: 20000, capAnchored: true });
+  assert.deepEqual(capped.hunks, topSix(TAB_CLAIM, 20000));
+  assert.equal(capped.whole, false);
 });
 
 test("an unanchored claim's pool is the release, and the six-hunk cap still picks from it", async () => {

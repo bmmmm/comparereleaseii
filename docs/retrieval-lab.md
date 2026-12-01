@@ -4,7 +4,9 @@ An isolated experiment for Laya as an evidence ranker. It does not connect
 Laya to the release checker, assign verdicts, or change scores. The lab
 compares the current `claimEvidence` selection, lexical ranking filled with
 zero-overlap candidates, and Laya on the same frozen candidate pool. All
-three use six selections and a 20,000-character evidence budget.
+three use six selections and a 20,000-character evidence budget — the
+baseline too on an anchored commit that fits the budget, which production
+sends to the judge whole since 2026-12-01: a whole commit ranks nothing.
 
 ## Freeze real input
 

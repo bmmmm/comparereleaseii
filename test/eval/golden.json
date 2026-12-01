@@ -980,6 +980,7 @@
       "crates/zed/Cargo.toml",
       "docs/src/reference/cli.md"
     ],
+    "wholeCommit": true,
     "expected": [
       "verified"
     ],

@@ -518,6 +518,8 @@ export function buildJudgePrompt(opts: {
   allPaths?: string[];
   /** Offer the one-shot "need more files" escape hatch (first round only). */
   allowNeed?: boolean;
+  /** The hunks hold the linked commits' whole diff rather than a ranked pick. */
+  wholeCommit?: boolean;
 }): string {
   const pathBlock = opts.allPaths
     ? `\nAll files changed in this release (for orientation; their diffs may not be shown):\n${untrustedBlock(
@@ -531,6 +533,12 @@ export function buildJudgePrompt(opts: {
   const hunkBlock = opts.hunks
     .map((h) => `--- ${h.path}\n${h.hunk}`)
     .join("\n\n");
+  // A small anchored commit is sent whole (`selectHunks`), and for it
+  // "pre-filtered by relevance" would be false. Every other prompt keeps the
+  // wording byte for byte, and with it its verdict-cache entries.
+  const evidenceHead = opts.wholeCommit
+    ? "Diff evidence (all of the linked commits' diff that could be loaded, changelog files left out — not a relevance selection):"
+    : "Candidate diff evidence (may be incomplete — it was pre-filtered by relevance):";
   const commitBlock = opts.commits.length
     ? opts.commits
         .map((c) => `- ${c.sha.slice(0, 10)} ${c.subject} (by ${c.author})`)
@@ -547,7 +555,7 @@ ${untrustedBlock("CLAIM", `section: ${opts.section}\n${opts.claimText}`)}
 Linked commits:
 ${untrustedBlock("COMMITS", commitBlock)}
 ${pathBlock}
-Candidate diff evidence (may be incomplete — it was pre-filtered by relevance):
+${evidenceHead}
 ${untrustedBlock("DIFF", hunkBlock || "(no matching hunks found)")}
 
 Rules:

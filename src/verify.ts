@@ -518,6 +518,14 @@ function routeUnanchored(claim: Claim, data: ReleaseData): Route {
 
 type Hunks = Array<{ path: string; hunk: string }>;
 
+interface EvidenceBudget {
+  maxHunks: number;
+  maxEvidenceChars: number;
+  /** Cap an anchored pool at maxHunks even when all of it fits — for the
+   * retrieval lab, whose arms compare rankers at the same six selections. */
+  capAnchored?: boolean;
+}
+
 /**
  * Which hunks the judge is shown for one claim. One function because
  * `--add-golden` lifts a real claim into the golden set, and a fixture built
@@ -527,8 +535,8 @@ type Hunks = Array<{ path: string; hunk: string }>;
 function selectHunks(
   claim: Claim,
   route: Pick<Route, "hunkPool" | "evidence">,
-  opts: { maxHunks: number; maxEvidenceChars: number },
-): Hunks {
+  opts: EvidenceBudget,
+): { hunks: Hunks; whole: boolean } {
   // Changelog files stay out: the notes restating themselves is not
   // evidence, and a changelog-only commit must not self-verify.
   const source = route.hunkPool.filter((f) => f.patch && !isChangelogPath(f.path));
@@ -545,7 +553,7 @@ function selectHunks(
     (n, f) => n + f.patch!.length + (f.patch!.match(/^@@/gm)?.length ?? 1) * (f.path.length + 7),
     0,
   );
-  const whole = route.evidence.commitShas.length > 0 && fit <= opts.maxEvidenceChars;
+  const whole = !opts.capAnchored && route.evidence.commitShas.length > 0 && fit <= opts.maxEvidenceChars;
   const cap = whole ? Infinity : opts.maxHunks;
   let ranked = rankHunks(claim, route.hunkPool, cap, whole);
   if (!ranked.some((h) => h.score > 0) && route.evidence.commitShas.length) {
@@ -554,7 +562,7 @@ function selectHunks(
     // or all of it when it fits.
     ranked = source.slice(0, cap).map((f) => ({ path: f.path, hunk: f.patch!, score: 0 }));
   }
-  return capHunks(ranked, opts.maxEvidenceChars);
+  return { hunks: capHunks(ranked, opts.maxEvidenceChars), whole };
 }
 
 /**
@@ -567,8 +575,8 @@ function selectHunks(
 export async function claimEvidence(
   data: ReleaseData,
   claim: Claim,
-  opts: { maxHunks: number; maxEvidenceChars: number },
-): Promise<{ hunks: Hunks; allPaths: string[] }> {
+  opts: EvidenceBudget,
+): Promise<{ hunks: Hunks; allPaths: string[]; whole: boolean }> {
   const anchors = anchorMatch(claim, data.commits);
   if (!anchors.commits.length && claim.prNumbers.length) await anchorViaPr(claim, anchors, data);
   const commitFilesOr = degradingCommitFiles(data);
@@ -579,10 +587,7 @@ export async function claimEvidence(
         (await Promise.all(anchors.commits.map((c) => commitFilesOr(c.sha)))).flat(),
       )
     : routeUnanchored(claim, data);
-  return {
-    hunks: selectHunks(claim, route, opts),
-    allPaths: data.files.map((f) => f.path),
-  };
+  return { ...selectHunks(claim, route, opts), allPaths: data.files.map((f) => f.path) };
 }
 
 /** Builds the judge prompt for a given evidence set — bound to one claim. */
@@ -817,7 +822,7 @@ export async function verifyClaims(
   if (pending.length && opts.engine) {
     const engine = opts.engine;
     await pooled(pending, opts.concurrency, async (p) => {
-      const selected = selectHunks(p.claim, p, opts);
+      const { hunks: selected, whole } = selectHunks(p.claim, p, opts);
       const promptFor: PromptFor = (hunks, allowNeed, suffix = "") =>
         buildJudgePrompt({
           repoLabel: data.repoLabel,
@@ -829,6 +834,9 @@ export async function verifyClaims(
           commits: p.commits,
           allPaths: data.files.map((f) => f.path),
           allowNeed,
+          // A served need round puts the requested files first and can push
+          // the commit's own hunks past the budget; then it is a selection.
+          wholeCommit: whole && selected.every((s) => hunks.some((h) => h.path === s.path && h.hunk === s.hunk)),
         }) + suffix;
       try {
         const judged = await judgeWithRetrieval(

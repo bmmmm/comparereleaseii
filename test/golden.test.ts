@@ -368,6 +368,18 @@ test("allPaths is stored when the hunks outnumber the files but still leave one 
   assert.deepEqual(added.case.allPaths, ["src/db/models/send.rs", "src/api/core/mod.rs"]);
 });
 
+test("a lifted small anchored commit is marked whole, so calibration words its prompt as production does", async () => {
+  const { reportPath, goldenFile } = await fixture({ results: [claimResult({ prNumbers: [9] })] });
+  const commit = { sha: "4bce803d7b11", subject: "Fix the send access count (#9)", body: "", author: "dev", prNumbers: [9] };
+  const anchored = { ...releaseOf(), commits: [commit], commitFiles: async () => releaseOf().files };
+  const added = await addGoldenCase({ reportPath, claimId: 3, verdict: "verified", goldenFile, load: async () => anchored });
+  assert.equal(added.case.wholeCommit, true);
+
+  const other = await fixture();
+  const ranked = await addGoldenCase({ ...other, claimId: 3, verdict: "verified", load: async () => releaseOf() });
+  assert.equal("wholeCommit" in ranked.case, false, "an unanchored pick is no whole commit");
+});
+
 test("a case name carries no leading or trailing dash from punctuation at the edges", () => {
   const edgy = report({ repoLabel: "/o/r", headRef: "v1.0." });
   assert.equal(goldenCaseName(edgy, 2), "o-r-v1-0-claim2");

@@ -190,8 +190,13 @@ it is looked at twice, as on any evidence that touches one. `--add-golden`
 now stores the file list whenever a release path lies beyond the hunks; it
 compared a file count with a hunk count, which twelve hunks in four files
 defeat. With the judge off nothing moves — the selection is reached only by
-a judge call — so `mutate-notes`' rates and `SCORING_GENERATION` (8) stand,
-as for the judge-only change in `047ef21`.
+a judge call — so `mutate-notes`' rates stand and `SCORING_GENERATION` is
+not bumped, as for the judge-only change in `047ef21`. The prompt says which evidence it
+holds: a whole commit is headed as the linked commits' diff, not a relevance
+selection, while a ranked pick keeps "pre-filtered by relevance" byte for
+byte, cache entries included; calibration with that wording 42/45, zed
+`verified`. The retrieval lab's baseline arm keeps the six-hunk cap
+(`capAnchored`), so its arms still compare rankers at six selections.
 
 ---
 
