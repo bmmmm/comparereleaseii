@@ -2,17 +2,22 @@
 import { test } from "node:test";
 import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assertRepoSlug,
   extractPrNumbers,
   ghApi,
+  loadGithubRelease,
+  markOmittedPatches,
   pickBaseRelease,
   rateLimitHooks,
   ref,
   type GhRelease,
 } from "../src/sources/github.ts";
+import { opacityIssue } from "../src/deps.ts";
+import type { DiffFile } from "../src/types.ts";
 
 function rel(tag_name: string, opts: { draft?: boolean; prerelease?: boolean } = {}): GhRelease {
   return { tag_name, name: tag_name, body: "", draft: opts.draft ?? false, prerelease: opts.prerelease ?? false };
@@ -292,6 +297,150 @@ exit 1
     assert.ok(slept[0] > 0 && slept[0] <= 60_000, `waited ${slept[0]}ms, expected a short bounded wait`);
   } finally {
     rateLimitHooks.sleep = realSleep;
+    process.env.PATH = previousPath;
+  }
+});
+
+test("a compare cut short by the diff budget is marked for the clone; no file loses its opacity flag", () => {
+  // Shape of GitHub's compare response once its diff budget runs out (this
+  // repo's v0.1.0...v0.14.0): path order, about 1 MiB of patch, then a
+  // trailing run of 0/0 files without a patch — text files that changed.
+  const nil = (path: string, status = "modified"): DiffFile => ({ path, status, additions: 0, deletions: 0 });
+  const big: DiffFile = {
+    path: "README.md",
+    status: "modified",
+    additions: 200_000,
+    deletions: 0,
+    patch: `@@ -0,0 +1,200000 @@\n${"+x\n".repeat(200_000)}`,
+  };
+  const inPathOrder = (files: DiffFile[]) => {
+    const paths = files.map((f) => f.path);
+    assert.deepEqual(paths, [...paths].sort(), "GitHub lists a compare's files in path order");
+    return files;
+  };
+  const files = markOmittedPatches(
+    inPathOrder([
+      // Too large on its own: no patch, but the counts survive and the run goes on.
+      { path: "CHANGELOG.md", status: "modified", additions: 1564, deletions: 70 },
+      big,
+      nil("bin/helper", "added"), // an extensionless binary before the cut
+      { path: "docs/guide.md", status: "added", additions: 40, deletions: 0, patch: "@@ -0,0 +1,40 @@\n+x" },
+      nil("lib/vendor.so", "added"),
+      nil("src/deps.ts"),
+      nil("src/new.ts", "added"),
+      nil("test/deps.test.ts"),
+    ]),
+  );
+  assert.deepEqual(
+    files.filter((f) => f.patchOmitted).map((f) => f.path),
+    ["lib/vendor.so", "src/deps.ts", "src/new.ts", "test/deps.test.ts"],
+  );
+  assert.deepEqual(
+    files.map((f) => [f.path, opacityIssue(f)]).filter(([, o]) => o),
+    [
+      ["bin/helper", "no reviewable patch"],
+      ["lib/vendor.so", "binary file"],
+      ["src/deps.ts", "no reviewable patch"],
+      ["src/new.ts", "no reviewable patch"],
+      ["test/deps.test.ts", "no reviewable patch"],
+    ],
+    "until the clone loads the real patch, a marked file is still unreviewed",
+  );
+  // A binary named to sort last after two small patches: nothing near the
+  // budget went out, so nothing was cut.
+  const small = { status: "modified", additions: 2, deletions: 0, patch: "@@ -1 +1,3 @@\n+a\n+b" };
+  const last = markOmittedPatches(
+    inPathOrder([{ path: "README.md", ...small }, { path: "src/z.ts", ...small }, nil("tools/helper", "added")]),
+  );
+  assert.deepEqual(last.filter((f) => f.patchOmitted), []);
+  // Files that are 0/0 without a patch on their own cut nothing either,
+  // however much patch came before: an empty file, binaries by name.
+  const own = markOmittedPatches(
+    inPathOrder([big, { ...nil("web/.keep", "added"), empty: true }, nil("web/app.wasm", "added"), nil("web/logo.png", "added")]),
+  );
+  assert.deepEqual(own.filter((f) => f.patchOmitted), []);
+  // A file too large for a patch of its own keeps its counts: the budget
+  // was not what stopped its patch, so a compare ending on one was not cut.
+  const lock = markOmittedPatches(
+    inPathOrder([big, { path: "yarn.lock", status: "modified", additions: 5000, deletions: 3000 }]),
+  );
+  assert.deepEqual(lock.filter((f) => f.patchOmitted), []);
+});
+
+test("loadGithubRelease: a budget cut sends the release to the clone; an empty file or a binary sorting last does not", async (t) => {
+  // An empty file is git's empty blob, 0/0 and no patch like a binary. The
+  // id is derived, not typed: a mistyped literal on both sides once passed
+  // this test while the real forge's empty files stayed flagged.
+  const empty = createHash("sha1").update("blob 0\0").digest("hex");
+  const blob = (filename: string, sha: string) => ({ filename, sha, status: "added", additions: 0, deletions: 0, changes: 0 });
+  const patched = (filename: string, lines: number) => ({
+    filename,
+    sha: "1".repeat(40),
+    status: "modified",
+    additions: lines,
+    deletions: 0,
+    changes: lines,
+    patch: `@@ -1 +1,${lines + 1} @@\n${"+x\n".repeat(lines)}`,
+  });
+  const compare = (files: unknown[]) => ({
+    total_commits: 1,
+    commits: [{ sha: "c1", commit: { message: "m", author: { name: "a" } }, author: null }],
+    files,
+  });
+  const dir = await tempDir(t, "crii-gh-");
+  // Path order, as GitHub sends it.
+  await writeFile(
+    join(dir, "small.json"),
+    JSON.stringify(
+      compare([
+        patched("README.md", 2),
+        blob("docs/.nojekyll", empty),
+        patched("src/z.ts", 2),
+        blob("tools/helper", "2".repeat(40)),
+      ]),
+    ),
+  );
+  await writeFile(
+    join(dir, "cut.json"),
+    JSON.stringify(compare([patched("README.md", 200_000), blob("src/a.ts", "3".repeat(40)), blob("src/b.ts", "4".repeat(40))])),
+  );
+  await writeFile(
+    join(dir, "gh"),
+    `#!/usr/bin/env bash
+case "$2" in
+  */compare/v1...v2) cat "${join(dir, "small.json")}" ;;
+  */compare/v0...v2) cat "${join(dir, "cut.json")}" ;;
+  */releases/tags/*) echo '{"tag_name":"v2","name":"v2","body":"","prerelease":false,"draft":false}' ;;
+  *) echo "unexpected $2" >&2; exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${dir}:${previousPath}`;
+  try {
+    const small = await loadGithubRelease({ repo: "o/r", tag: "v2", base: "v1" });
+    assert.deepEqual(
+      small.files.map((f) => [f.path, opacityIssue(f)]).filter(([, o]) => o),
+      [["tools/helper", "no reviewable patch"]],
+      "the empty file is not opaque; the extensionless blob still is",
+    );
+    assert.equal(small.truncated, false, "nothing was cut from the compare");
+    const cut = await loadGithubRelease({ repo: "o/r", tag: "v2", base: "v0" });
+    assert.equal(cut.truncated, true, "a budget cut sends the release to the partial-clone fallback");
+    assert.ok(
+      cut.warnings.some((w) => w.startsWith("Compare API: 2 files: patch omitted by the forge")),
+      cut.warnings.join("\n"),
+    );
+    assert.deepEqual(
+      cut.files.map((f) => [f.path, opacityIssue(f)]).filter(([, o]) => o),
+      [
+        ["src/a.ts", "no reviewable patch"],
+        ["src/b.ts", "no reviewable patch"],
+      ],
+      "should the fallback fail, the cut files are still unreviewed",
+    );
+  } finally {
     process.env.PATH = previousPath;
   }
 });

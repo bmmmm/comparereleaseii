@@ -3450,6 +3450,73 @@ const MUTANTS: Mutant[] = [
     find: "summarizing a release of ${opts.repoLabel}.\n",
     replace: "summarizing a release of ${opts.repoLabel} (${opts.baseRef} -> ${opts.headRef}).\n",
   },
+  // no-reviewable-patch-noise (PR #21)
+  {
+    guard: "a budget-cut compare sends the release to the clone fallback",
+    file: "src/sources/github.ts",
+    find: "  if (omitted) {\n    truncated = true;\n",
+    replace: "  if (omitted) {\n",
+  },
+  {
+    guard: "the compare's file list is checked for a budget cut",
+    file: "src/sources/github.ts",
+    find: "files: markOmittedPatches(cmp.files.map(toDiffFile)),",
+    replace: "files: cmp.files.map(toDiffFile),",
+  },
+  {
+    guard: "a trailing run after little patch text is not a budget cut",
+    file: "src/sources/github.ts",
+    find: "sent < 512 * 1024 || ",
+    replace: "",
+  },
+  {
+    guard: "patch text, not a file count, measures the spent diff budget",
+    file: "src/sources/github.ts",
+    find: "n + (f.patch?.length ?? 0)",
+    replace: "n + 1",
+  },
+  {
+    guard: "a trailing run of files 0/0 on their own is not a budget cut",
+    file: "src/sources/github.ts",
+    find: " || files.slice(cut).every(explained)",
+    replace: "",
+  },
+  {
+    guard: "a file too large on its own ends the walk back from a compare's end",
+    file: "src/sources/github.ts",
+    find: " && files[cut - 1].additions + files[cut - 1].deletions === 0",
+    replace: "",
+  },
+  {
+    guard: "an empty file closing a compare is no budget cut",
+    file: "src/sources/github.ts",
+    find: "(f: DiffFile) => f.empty || BENIGN_BINARY",
+    replace: "(f: DiffFile) => BENIGN_BINARY",
+  },
+  {
+    guard: "an image closing a compare is no budget cut",
+    file: "src/sources/github.ts",
+    find: "f.empty || BENIGN_BINARY.test(f.path) || OPAQUE_BINARY",
+    replace: "f.empty || OPAQUE_BINARY",
+  },
+  {
+    guard: "a binary by name closing a compare is no budget cut",
+    file: "src/sources/github.ts",
+    find: "BENIGN_BINARY.test(f.path) || OPAQUE_BINARY.test(f.path);",
+    replace: "BENIGN_BINARY.test(f.path);",
+  },
+  {
+    guard: "an empty file is not an opaque change",
+    file: "src/deps.ts",
+    find: " && !file.empty",
+    replace: "",
+  },
+  {
+    guard: "the forge's empty blob marks a file empty",
+    file: "src/sources/github.ts",
+    find: "f.sha === EMPTY_BLOB ? { empty: true } : {}",
+    replace: "{}",
+  },
 ];
 
 // Same file set as `pnpm test` — a bare `--test test/` would also pick up

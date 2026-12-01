@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { run } from "../util.ts";
 import { tagScope } from "../watch-state.ts";
+import { BENIGN_BINARY, OPAQUE_BINARY } from "../deps.ts";
 import type { Commit, DiffFile, ReleaseData, RepoContext } from "../types.ts";
 
 /**
@@ -138,7 +139,12 @@ interface GhFile {
   additions: number;
   deletions: number;
   patch?: string;
+  /** Blob of the file's content (the old one for a removed file). */
+  sha?: string;
 }
+
+/** git's empty blob — an empty file has nothing for a reviewer to miss. */
+export const EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 
 /**
  * Which review a commit came from, in whichever dialect the forge speaks.
@@ -178,7 +184,38 @@ function toDiffFile(f: GhFile): DiffFile {
     additions: f.additions,
     deletions: f.deletions,
     patch: f.patch,
+    ...(f.sha === EMPTY_BLOB ? { empty: true } : {}),
   };
+}
+
+/**
+ * Mark the files whose patch the compare API dropped for its diff budget.
+ *
+ * GitHub sends patches in path order until about 1 MiB of them went out, and
+ * lists every later file as 0/0 with no patch, text or not. Measured on this
+ * repository: v0.1.0...v0.14.0 stops after 1,018,624 characters of patch (the
+ * last 94 of 169 files, `src/deps.ts` +317 among them), v0.6.0...v0.14.0
+ * after 909,869. A file too large on its own loses only its own patch and
+ * keeps its counts (`CHANGELOG.md`, 1,634 lines) without ending the run.
+ *
+ * The mark only sends the release to the partial-clone fallback
+ * (`truncated`) and clears no opacity flag, so a false trigger costs one
+ * clone and a warning. It stays rare: a trailing run after less than half a
+ * MiB of patch cut nothing, and neither did one made only of files that are
+ * 0/0 without a patch on their own — binaries by name, empty files. A pure
+ * mode change cannot be told apart: GitHub reports it `modified`, 0/0, no
+ * patch (c97977b, `bin/comparerelease.mjs`); either one, or a pure rename,
+ * closing a large compare still triggers the fallback.
+ */
+export function markOmittedPatches(files: DiffFile[]): DiffFile[] {
+  let cut = files.length;
+  while (cut > 0 && !files[cut - 1].patch && files[cut - 1].additions + files[cut - 1].deletions === 0) {
+    cut--;
+  }
+  const sent = files.slice(0, cut).reduce((n, f) => n + (f.patch?.length ?? 0), 0);
+  const explained = (f: DiffFile) => f.empty || BENIGN_BINARY.test(f.path) || OPAQUE_BINARY.test(f.path);
+  if (sent < 512 * 1024 || files.slice(cut).every(explained)) return files;
+  return files.map((f, i) => (i >= cut ? { ...f, patchOmitted: true } : f));
 }
 
 export async function fetchCompare(
@@ -193,7 +230,7 @@ export async function fetchCompare(
   }>(`repos/${assertRepoSlug(repo)}/compare/${ref(base)}...${ref(head)}`);
   return {
     commits: cmp.commits.map(toCommit),
-    files: cmp.files.map(toDiffFile),
+    files: markOmittedPatches(cmp.files.map(toDiffFile)),
     totalCommits: cmp.total_commits,
   };
 }
@@ -358,6 +395,13 @@ export async function loadGithubRelease(opts: {
     truncated = true;
     warnings.push(
       `Compare API caps file lists at 300 — diff may be incomplete, use a local clone (--local) for full coverage.`,
+    );
+  }
+  const omitted = cmp.files.filter((f) => f.patchOmitted).length;
+  if (omitted) {
+    truncated = true;
+    warnings.push(
+      `Compare API: ${omitted} files: patch omitted by the forge (diff budget exhausted) — use a local clone (--local) for full coverage.`,
     );
   }
 
