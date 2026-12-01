@@ -498,16 +498,28 @@ export async function loadLocalRelease(opts: {
         // describe names one tag per commit, an annotated one first: the
         // release the pattern admits can share its commit with the nightly
         // named here, and the parent commit is already past it. ^{commit},
-        // because an annotated tag's name resolves to the tag object.
+        // because an annotated tag's name resolves to the tag object;
+        // for-each-ref with its own sort, because `git tag` lists in the
+        // user's tag.sort order and columns.
         const sibling: string | undefined = scope
-          ? (await git(opts.repo, ["tag", "--points-at", `${base}^{commit}`]))
+          ? (
+              await git(opts.repo, [
+                "for-each-ref",
+                `--points-at=${base}^{commit}`,
+                "--sort=refname",
+                "--format=%(refname:lstrip=2)",
+                "refs/tags",
+              ])
+            )
               .split("\n")
-              .map((t) => t.trim())
               .find((t) => t !== "" && scope.test(t) && !(stable && PRERELEASE_TAG.test(t)))
           : undefined;
-        base =
-          sibling ??
-          (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${base}^`])).trim();
+        // A sibling ends the walk itself: it passed the same two rules.
+        if (sibling) {
+          base = sibling;
+          break;
+        }
+        base = (await git(opts.repo, ["describe", "--tags", "--abbrev=0", `${base}^`])).trim();
       }
     } catch {
       warnings.push(

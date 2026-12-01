@@ -677,6 +677,11 @@ test("loadLocalRelease: a watch entry's tagPattern scopes the git-describe base 
   // commit: the matching sibling must still be found there.
   await git("tag", "-a", "nightly-20260805", "-m", "nightly", "v0.1.0");
   assert.equal((await load("v0.2.0", "^v\\d")).baseRef, "v0.1.0");
+  // A sibling the pattern admits but a stable head skips (an rc) is no base:
+  // the walk goes on past that commit.
+  await git("tag", "-a", "nightly-20260806", "-m", "nightly", "nightly-20260804");
+  await git("tag", "v0.2.0-rc.1", "nightly-20260804");
+  assert.equal((await load("v0.2.0", "^v\\d")).baseRef, "v0.1.0");
 });
 
 test("added lines whose content starts with ++ or -- are still counted", () => {

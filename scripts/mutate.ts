@@ -3168,8 +3168,14 @@ const MUTANTS: Mutant[] = [
   {
     guard: "tagPattern: the walk finds a matching tag on the commit describe named",
     file: "src/sources/local.ts",
-    find: "base =\n          sibling ??\n",
-    replace: "base =\n",
+    find: "if (sibling) {",
+    replace: "if (false) {",
+  },
+  {
+    guard: "tagPattern: a stable head takes no rc sibling as its base",
+    file: "src/sources/local.ts",
+    find: 'scope.test(t) && !(stable && PRERELEASE_TAG.test(t)))',
+    replace: "scope.test(t))",
   },
   {
     guard: "tagPattern: the GitHub check forwards the pattern",
