@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   assertRepoSlug,
@@ -464,6 +464,139 @@ esac
       [["src/auth.ts", "no reviewable patch"]],
       "should the fallback fail, the emptied file is still unreviewed",
     );
+  } finally {
+    process.env.PATH = previousPath;
+  }
+});
+
+test("loadGithubRelease: a commit the forge cut short is read whole from its diff; one it did not cut costs no second request", async (t) => {
+  // The commit endpoint pages at 300 files and stops sending patches once
+  // its diff budget is spent, keeping the later files' counts. The hunks of
+  // those files are a claim's evidence, so such a commit is fetched again as
+  // a diff. The fake `gh` serves both media types and logs every request.
+  const dir = await tempDir(t, "crii-gh-");
+  const patched = (filename: string, lines: number) => ({
+    filename,
+    status: "modified",
+    additions: lines,
+    deletions: 0,
+    patch: `@@ -1 +1,${lines + 1} @@\n${"+x\n".repeat(lines)}`,
+  });
+  const counted = (filename: string, additions: number, deletions = 0) => ({ filename, status: "modified", additions, deletions });
+  const diffOf = (files: Array<{ path: string; lines: number }>) =>
+    files
+      .map(
+        (f) =>
+          `diff --git a/${f.path} b/${f.path}\nindex 1111111..2222222 100644\n--- a/${f.path}\n+++ b/${f.path}\n@@ -1 +1,${f.lines + 1} @@\n x\n${"+y\n".repeat(f.lines)}`,
+      )
+      .join("");
+  const commits: Record<string, { json: unknown[]; diff?: string }> = {
+    // Measured shape (nextcloud/desktop 171e4c8648): path order, about 1 MiB
+    // of patch, then files that kept their counts and lost their patch.
+    cut: {
+      json: [patched("README.md", 200_000), counted("src/a.ts", 3), counted("src/b.ts", 1, 1)],
+      diff: diffOf([
+        { path: "README.md", lines: 200_000 },
+        { path: "src/a.ts", lines: 3 },
+        { path: "src/b.ts", lines: 1 },
+      ]),
+    },
+    page: {
+      json: Array.from({ length: 300 }, (_, i) => patched(`f${String(i).padStart(3, "0")}.ts`, 1)),
+      diff: diffOf(Array.from({ length: 301 }, (_, i) => ({ path: `f${String(i).padStart(3, "0")}.ts`, lines: 1 }))),
+    },
+    // Not cut: a lockfile too large on its own after little patch text, a
+    // commit whose every file is too large on its own, an image closing a
+    // large one.
+    lock: { json: [patched("README.md", 2), counted("yarn.lock", 5000, 3000)] },
+    oversize: { json: [counted("a.json", 90_000), counted("b.json", 80_000)] },
+    image: { json: [patched("README.md", 200_000), { filename: "web/logo.png", status: "added", additions: 0, deletions: 0 }] },
+    // Cut, but the diff does not come: the JSON is what there is.
+    refused: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
+    blank: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)], diff: "" },
+    limited: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
+  };
+  for (const [sha, c] of Object.entries(commits)) {
+    await writeFile(join(dir, `${sha}.json`), JSON.stringify({ files: c.json }));
+    if (c.diff !== undefined) await writeFile(join(dir, `${sha}.diff`), c.diff);
+  }
+  await writeFile(
+    join(dir, "compare.json"),
+    JSON.stringify({
+      total_commits: 1,
+      commits: [{ sha: "cut", commit: { message: "m", author: { name: "a" } }, author: null }],
+      files: [],
+    }),
+  );
+  const log = join(dir, "requests.log");
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  await writeFile(
+    join(dir, "gh"),
+    `#!/usr/bin/env bash
+echo "$2 $4" >> "${log}"
+sha="\${2##*/}"
+if [ "$3 $4" = "-H Accept: application/vnd.github.diff" ]; then
+  case "$sha" in
+    refused) echo "gh: HTTP 502: Bad Gateway" >&2; exit 1 ;;
+    limited) echo "gh: API rate limit exceeded for user ID 1" >&2; exit 1 ;;
+  esac
+  [ -f "${dir}/$sha.diff" ] || { echo "unexpected diff request $2" >&2; exit 1; }
+  cat "${dir}/$sha.diff"; exit 0
+fi
+case "$2" in
+  rate_limit) echo '{"resources":{"core":{"remaining":0,"limit":5000,"reset":${reset}}}}' ;;
+  */compare/v1...v2) cat "${join(dir, "compare.json")}" ;;
+  */releases/tags/*) echo '{"tag_name":"v2","name":"v2","body":"","prerelease":false,"draft":false}' ;;
+  */commits/*) cat "${dir}/$sha.json" ;;
+  *) echo "unexpected $2" >&2; exit 1 ;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${dir}:${previousPath}`;
+  try {
+    const data = await loadGithubRelease({ repo: "o/r", tag: "v2", base: "v1" });
+    const cut = await data.commitFiles("cut");
+    assert.deepEqual(
+      cut.map((f) => [f.path, f.additions, Boolean(f.patch)]),
+      [
+        ["README.md", 200_000, true],
+        ["src/a.ts", 3, true],
+        ["src/b.ts", 1, true],
+      ],
+      "the files past the budget carry their hunks",
+    );
+    assert.equal((await data.commitFiles("page")).length, 301, "the files past the first page are there");
+    assert.deepEqual(
+      (await data.commitFiles("lock")).map((f) => [f.path, Boolean(f.patch)]),
+      [
+        ["README.md", true],
+        ["yarn.lock", false],
+      ],
+    );
+    assert.equal((await data.commitFiles("oversize")).length, 2);
+    assert.equal((await data.commitFiles("image")).length, 2);
+    for (const sha of ["refused", "blank"]) {
+      assert.deepEqual(
+        (await data.commitFiles(sha)).map((f) => [f.path, f.additions, Boolean(f.patch)]),
+        [
+          ["README.md", 200_000, true],
+          ["src/a.ts", 3, false],
+        ],
+        `${sha}: no diff, so the JSON's files stand`,
+      );
+    }
+    await assert.rejects(
+      () => data.commitFiles("limited"),
+      (err: Error) => /rate limit/i.test(err.message),
+      "a rate limit is no answer, so it does not pass for the JSON's partial list",
+    );
+    const diffRequests = (await readFile(log, "utf8"))
+      .split("\n")
+      .filter((l) => l.endsWith(" Accept: application/vnd.github.diff"))
+      .map((l) => l.split(" ")[0].split("/").pop());
+    assert.deepEqual(diffRequests, ["cut", "page", "refused", "blank", "limited"], "only a cut commit is fetched twice");
   } finally {
     process.env.PATH = previousPath;
   }

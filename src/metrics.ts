@@ -170,6 +170,18 @@ import {
  * warning names the cut. All four validation rows and the fabricated
  * negative control are byte-identical under --judge off. Not measured on the
  * corpus.
+ *
+ * Also in generation 9, a commit diff the forge cut short is read whole.
+ * GitHub's commit endpoint pages at 300 files and stops sending patches
+ * once its diff budget is spent, zeroing some of the later files' counts;
+ * such a commit is now fetched again as a diff (`commitDiffShort` in
+ * `src/sources/github.ts`). The input moved, again. Judge off:
+ * anthropic-experimental/sandbox-runtime v0.0.63 completeness 35 → 36
+ * (overall 81 unchanged), its two cut commits regaining 1,296 and 553
+ * changed lines; nextcloud/desktop v33.0.6 keeps its scores. v0.0.65 and
+ * GyulyVGC/sniffnet v1.5.1 are byte-identical — their cut commits are
+ * merges, which the churn ratio skips — and so are the four validation rows
+ * and the negative control.
  */
 export const SCORING_GENERATION = 9;
 

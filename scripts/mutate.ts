@@ -3484,8 +3484,8 @@ const MUTANTS: Mutant[] = [
   {
     guard: "a file too large on its own ends the walk back from a compare's end",
     file: "src/sources/github.ts",
-    find: " && files[cut - 1].additions + files[cut - 1].deletions === 0",
-    replace: "",
+    find: "(f) => !f.patch && f.additions + f.deletions === 0",
+    replace: "(f) => !f.patch",
   },
   {
     guard: "an empty file closing a compare is no budget cut",
@@ -3504,6 +3504,49 @@ const MUTANTS: Mutant[] = [
     file: "src/sources/github.ts",
     find: "BENIGN_BINARY.test(f.path) || OPAQUE_BINARY.test(f.path);",
     replace: "BENIGN_BINARY.test(f.path);",
+  },
+  // commit endpoint: a cut commit is read whole from its diff
+  {
+    guard: "a commit past the commit endpoint's first page is read from its diff",
+    file: "src/sources/github.ts",
+    find: "files.length >= 300 || budgetCut",
+    replace: "budgetCut",
+  },
+  {
+    guard: "a commit the diff budget cut is read from its diff",
+    file: "src/sources/github.ts",
+    find: "budgetCut(files, (f) => !f.patch) !== -1",
+    replace: "false",
+  },
+  {
+    guard: "a file that kept its counts past the commit endpoint's cut is still cut",
+    file: "src/sources/github.ts",
+    find: "budgetCut(files, (f) => !f.patch)",
+    replace: "budgetCut(files, (f) => !f.patch && f.additions + f.deletions === 0)",
+  },
+  {
+    guard: "a commit the forge did not cut costs no second request",
+    file: "src/sources/github.ts",
+    find: "        if (!commitDiffShort(files)) return files;\n",
+    replace: "",
+  },
+  {
+    guard: "a diff with fewer files than the JSON does not replace it",
+    file: "src/sources/github.ts",
+    find: "whole.length >= files.length ? whole : files",
+    replace: "whole",
+  },
+  {
+    guard: "a refused diff keeps the JSON's files",
+    file: "src/sources/github.ts",
+    find: "          if (isRateLimited((err as Error).message)) throw err;\n          return files;",
+    replace: "          throw err;",
+  },
+  {
+    guard: "a rate limit on the diff is no answer",
+    file: "src/sources/github.ts",
+    find: "          if (isRateLimited((err as Error).message)) throw err;\n",
+    replace: "",
   },
   {
     guard: "an empty file is not an opaque change",

@@ -2,6 +2,7 @@
 import { run } from "../util.ts";
 import { tagScope } from "../watch-state.ts";
 import { BENIGN_BINARY, OPAQUE_BINARY } from "../deps.ts";
+import { parseUnifiedDiff } from "./local.ts";
 import type { Commit, DiffFile, ReleaseData, RepoContext } from "../types.ts";
 
 /**
@@ -62,9 +63,14 @@ async function rateLimitWaitMs(): Promise<number | null> {
  * bounded, and otherwise fail naming the reset, never return partial data.
  */
 export async function ghApi<T>(path: string): Promise<T> {
+  return JSON.parse(await ghText(["api", path])) as T;
+}
+const ghJson = ghApi;
+
+async function ghText(args: string[]): Promise<string> {
   try {
-    const { stdout } = await run("gh", ["api", path]);
-    return JSON.parse(stdout) as T;
+    const { stdout } = await run("gh", args);
+    return stdout;
   } catch (err) {
     const message = (err as Error).message;
     if (!isRateLimited(message)) throw err;
@@ -78,11 +84,10 @@ export async function ghApi<T>(path: string): Promise<T> {
       );
     }
     await rateLimitHooks.sleep(waitMs);
-    const { stdout } = await run("gh", ["api", path]);
-    return JSON.parse(stdout) as T;
+    const { stdout } = await run("gh", args);
+    return stdout;
   }
 }
-const ghJson = ghApi;
 
 const SLUG = /^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*$/;
 
@@ -210,14 +215,42 @@ function toDiffFile(f: GhFile): DiffFile {
  * closing a large compare still triggers the fallback.
  */
 export function markOmittedPatches(files: DiffFile[]): DiffFile[] {
+  const cut = budgetCut(files, (f) => !f.patch && f.additions + f.deletions === 0);
+  if (cut === -1) return files;
+  return files.map((f, i) => (i >= cut ? { ...f, patchOmitted: true } : f));
+}
+
+/**
+ * Where a forge's diff budget ended a file list: the index of the first file
+ * past the cut, or -1. `dropped` is what a file past the cut looks like on
+ * the endpoint at hand.
+ */
+function budgetCut(files: DiffFile[], dropped: (f: DiffFile) => boolean): number {
   let cut = files.length;
-  while (cut > 0 && !files[cut - 1].patch && files[cut - 1].additions + files[cut - 1].deletions === 0) {
-    cut--;
-  }
+  while (cut > 0 && dropped(files[cut - 1])) cut--;
   const sent = files.slice(0, cut).reduce((n, f) => n + (f.patch?.length ?? 0), 0);
   const explained = (f: DiffFile) => f.empty || BENIGN_BINARY.test(f.path) || OPAQUE_BINARY.test(f.path);
-  if (sent < 512 * 1024 || files.slice(cut).every(explained)) return files;
-  return files.map((f, i) => (i >= cut ? { ...f, patchOmitted: true } : f));
+  return sent < 512 * 1024 || files.slice(cut).every(explained) ? -1 : cut;
+}
+
+/**
+ * Whether the commit endpoint's file list leaves part of the commit out.
+ *
+ * It pages at 300 files, and its diff budget cuts like the compare's, except
+ * that most files past the cut keep their counts: nextcloud/desktop
+ * 171e4c8648 stops after 1,022,857 characters of patch with 15 files to go,
+ * 14 of them counted; anthropic-experimental/sandbox-runtime ebd5c4b43c after
+ * 813,227 with 18, 17 counted. The rest read 0/0, `wfp.rs` in 63bd1a6e82
+ * among them (+417/−136 in its diff), so the walk back from the end ignores
+ * the counts. Those files' paths survive, their hunks do not, so a claim
+ * whose change sorts late reached the judge without its evidence. A file too
+ * large on its own closing a large commit reads the same; that costs one
+ * request. A commit whose every file is too large on its own sent no patch
+ * at all (nextcloud/desktop 4c21575966, 54 files) and is left as the
+ * compare leaves such files.
+ */
+export function commitDiffShort(files: DiffFile[]): boolean {
+  return files.length >= 300 || budgetCut(files, (f) => !f.patch) !== -1;
 }
 
 export async function fetchCompare(
@@ -411,9 +444,21 @@ export async function loadGithubRelease(opts: {
   const commitFiles = (sha: string): Promise<DiffFile[]> => {
     let p = commitCache.get(sha);
     if (!p) {
-      p = ghJson<{ files: GhFile[] }>(`repos/${repo}/commits/${encodeURIComponent(sha)}`).then((r) =>
-        r.files.map(toDiffFile),
-      );
+      const path = `repos/${repo}/commits/${encodeURIComponent(sha)}`;
+      p = ghJson<{ files: GhFile[] }>(path).then(async (r) => {
+        const files = r.files.map(toDiffFile);
+        if (!commitDiffShort(files)) return files;
+        // The diff media type sends the whole commit in one answer, a merge
+        // against its first parent as `git show` reads it locally. A rate
+        // limit is no answer; anything else keeps what the JSON did say.
+        try {
+          const whole = parseUnifiedDiff(await ghText(["api", path, "-H", "Accept: application/vnd.github.diff"]));
+          return whole.length >= files.length ? whole : files;
+        } catch (err) {
+          if (isRateLimited((err as Error).message)) throw err;
+          return files;
+        }
+      });
       // A transient failure must not poison the cache for the rest of the
       // run — a later phase (coverage, suggest) may retry and succeed.
       p.catch(() => commitCache.delete(sha));
