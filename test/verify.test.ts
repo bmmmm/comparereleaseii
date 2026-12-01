@@ -4,6 +4,7 @@ import { tempDir } from "./temp-dir.ts";
 import assert from "node:assert/strict";
 import {
   capHunks,
+  claimEvidence,
   computeCoverage,
   isGeneratedEntry,
   isVagueClaim,
@@ -12,7 +13,7 @@ import {
   resolveVotes,
   verifyClaims,
 } from "../src/verify.ts";
-import { hunkFunctions, lexicalMatch } from "../src/match.ts";
+import { hunkFunctions, lexicalMatch, rankHunks } from "../src/match.ts";
 import {
   buildJudgePrompt,
   parseSurplusOutput,
@@ -2107,4 +2108,130 @@ test("an unanchored claim whose one prose identifier is in the diff is partial, 
   assert.equal(one.verdict, "partial");
   const [none] = await verifyClaims(data, [claim("Rework other_ident handling")], opts);
   assert.equal(none.verdict, "no-evidence");
+});
+
+// ROADMAP entry 2 (closed 2026-12-01), measured 2026-10-05: zed v1.13.2's note for PR #62063
+// anchors one commit of twelve hunks in four files, 9,582 characters, and the
+// top six hunks it was judged on dropped the regression test and the caller
+// that wraps `MultiBufferRow`. This is that shape: twelve hunks, one of which
+// shares no token with the note, under the 20,000-character budget.
+const TAB_CLAIM = claim("Fixed a panic when selections are added by tab-expanded column (#62063)", [62063]);
+const TAB_COMMIT: Commit = {
+  sha: "eb4ae4b155f61e50c2fe6d441a18f6a8d0b59041",
+  subject: "editor: Fix panic in tab-expanded column selections (#62063)",
+  body: "",
+  author: "dev",
+  prNumbers: [62063],
+};
+const TAB_UNSCORED = "@@ -12,3 +12,4 @@ use super::*;\n+use crate::test::fold_fixture;\n";
+const TAB_FILES: DiffFileLike[] = (
+  [
+    ["crates/editor/src/display_map.rs", [
+      "@@ -1547,7 +1547,7 @@ impl DisplaySnapshot {\n-        let row = buffer_row;\n+        let tab_row = tab_snapshot.buffer_row_to_tab_row(buffer_row);\n",
+      "@@ -1555,15 +1555,21 @@ impl DisplaySnapshot {\n+        // a tab-expanded column is measured in tab-map rows\n+        let column = tab_row.expanded_column();\n",
+    ]],
+    ["crates/editor/src/display_map/tab_map.rs", [
+      "@@ -392,6 +392,11 @@ impl TabSnapshot {\n+    pub fn buffer_row_to_tab_row(&self, row: MultiBufferRow) -> TabRow {\n+        TabRow(row.0)\n+    }\n",
+      "@@ -410,3 +415,4 @@ impl TabSnapshot {\n+    pub fn expanded_column(&self) -> u32 { self.column }\n",
+    ]],
+    ["crates/editor/src/editor_tests.rs", [
+      TAB_UNSCORED,
+      "@@ -9120,6 +9120,40 @@ fn test_add_selection_above_below() {\n+fn test_add_selection_by_tab_expanded_column_does_not_panic() {\n+    // selections above and below a multi-line fold\n+}\n",
+    ]],
+    ["crates/editor/src/selections_collection.rs", [
+      "@@ -405,7 +405,7 @@ impl SelectionsCollection {\n-        let row = start.row;\n+        let row = MultiBufferRow(start.row);\n",
+      "@@ -444,31 +444,33 @@ impl SelectionsCollection {\n+            let columns = tab_snapshot.expanded_column(row);\n",
+      "@@ -491,7 +493,7 @@ impl SelectionsCollection {\n+        self.add_selection(row, column);\n",
+      "@@ -520,4 +522,4 @@ impl SelectionsCollection {\n-        rows.push(row);\n+        rows.push(MultiBufferRow(row));\n",
+      "@@ -560,2 +562,2 @@ impl SelectionsCollection {\n+    // panic: row past the fold\n",
+      "@@ -600,2 +602,2 @@ impl SelectionsCollection {\n+        selections.sort_by_key(|s| s.start);\n",
+    ]],
+  ] as Array<[string, string[]]>
+).map(([path, hunks]) => ({ path, status: "modified", additions: hunks.length, deletions: 0, patch: hunks.join("") }));
+const TAB_HUNKS = TAB_FILES.flatMap((f) => f.patch.split(/^(?=@@)/m).map((hunk) => ({ path: f.path, hunk })));
+const TAB_CHARS = TAB_HUNKS.reduce((n, h) => n + h.hunk.length, 0);
+// What the twelve hunks cost in the prompt: each also carries the `--- path`
+// line and separator the judge prompt puts before it.
+const TAB_FIT = TAB_HUNKS.reduce((n, h) => n + h.hunk.length + h.path.length + 7, 0);
+const tabRelease = (commits: Commit[]) => ({
+  repoLabel: "zed-industries/zed", baseRef: "v1.13.1", headRef: "v1.13.2", notes: "",
+  commits, files: TAB_FILES, commitFiles: async () => TAB_FILES, warnings: [] as string[],
+});
+/** What the six-hunk cap hands over — the selection every route made before. */
+const topSix = (cl: Claim, budget: number) =>
+  capHunks(rankHunks(cl, TAB_FILES, 6), budget).map(({ path, hunk }) => ({ path, hunk }));
+
+test("a small anchored commit reaches the judge whole, not cut to six hunks", async () => {
+  // The shape holds: the cap drops scored hunks, and one hunk scores nothing.
+  assert.equal(TAB_HUNKS.length, 12);
+  assert.ok(TAB_CHARS < 20000);
+  assert.ok(rankHunks(TAB_CLAIM, TAB_FILES, 99).length > 6, "the cap must cut scored hunks");
+  assert.ok(!rankHunks(TAB_CLAIM, TAB_FILES, 99).some((h) => h.hunk === TAB_UNSCORED));
+
+  const { hunks } = await claimEvidence(tabRelease([TAB_COMMIT]), TAB_CLAIM, { maxHunks: 6, maxEvidenceChars: 20000 });
+  assert.equal(hunks.length, 12, "every hunk of the linked commit is evidence");
+  assert.deepEqual(new Set(hunks.map((h) => h.path + h.hunk)), new Set(TAB_HUNKS.map((h) => h.path + h.hunk)));
+  // The six the cap chose still lead, in the same order — a commit the cap
+  // never cut builds the prompt it always built; the hunk nothing matched
+  // closes the list.
+  assert.deepEqual(hunks.slice(0, 6), topSix(TAB_CLAIM, 20000));
+  assert.equal(hunks.at(-1)?.hunk, TAB_UNSCORED);
+
+  // And it is what the judge is shown — the prompt a check sends and --estimate counts.
+  const prompts: string[] = [];
+  await verifyClaims(tabRelease([TAB_COMMIT]), [TAB_CLAIM], {
+    judgeMode: "all", concurrency: 1, maxHunks: 6, maxEvidenceChars: 20000, escalateEngine: null,
+    engine: { name: "capture", judge: async (p: string) => {
+      prompts.push(p);
+      return '{"verdict":"verified","confidence":0.9,"files":[],"reasoning":"r"}';
+    } },
+  });
+  for (const h of TAB_HUNKS) assert.ok(prompts[0].includes(h.hunk), `judge never saw ${h.hunk.split("\n")[0]}`);
+});
+
+test("an anchored commit one character over the budget keeps the ranked six", async () => {
+  const at = await claimEvidence(tabRelease([TAB_COMMIT]), TAB_CLAIM, { maxHunks: 6, maxEvidenceChars: TAB_FIT });
+  assert.equal(at.hunks.length, 12, "a commit that fits the budget exactly is whole");
+  // One under: the hunks alone still fit (TAB_CHARS), their headers do not —
+  // and without a cap, a commit of many one-line hunks is mostly headers.
+  assert.ok(TAB_CHARS < TAB_FIT - 1);
+  const over = await claimEvidence(tabRelease([TAB_COMMIT]), TAB_CLAIM, { maxHunks: 6, maxEvidenceChars: TAB_FIT - 1 });
+  assert.deepEqual(over.hunks, topSix(TAB_CLAIM, TAB_FIT - 1));
+});
+
+test("a changelog edit in the anchored commit does not count against the fit — it is never evidence", async () => {
+  const changelog = {
+    path: "CHANGELOG.md", status: "modified", additions: 260, deletions: 0,
+    patch: "@@ -1,1 +1,261 @@\n" + "+- Fixed a panic when selections are added by tab-expanded column (#62063)\n".repeat(260),
+  };
+  assert.ok(TAB_FIT + changelog.patch.length > 20000, "counted, the changelog would push the commit over");
+  const files = [...TAB_FILES, changelog];
+  const data = { ...tabRelease([TAB_COMMIT]), files, commitFiles: async () => files };
+  const { hunks } = await claimEvidence(data, TAB_CLAIM, { maxHunks: 6, maxEvidenceChars: 20000 });
+  assert.equal(hunks.length, 12);
+  assert.ok(!hunks.some((h) => h.path === "CHANGELOG.md"));
+});
+
+test("an unanchored claim's pool is the release, and the six-hunk cap still picks from it", async () => {
+  const unanchored = claim("Fixed a panic when selections are added by tab-expanded column");
+  const { hunks } = await claimEvidence(tabRelease([]), unanchored, { maxHunks: 6, maxEvidenceChars: 20000 });
+  assert.deepEqual(hunks, topSix(unanchored, 20000));
+});
+
+test("a vague note on a small commit gets every file of it, each whole, as the vague route sends them", async () => {
+  // Nothing in the note matches the diff, so there is no ranking to lead
+  // with: the route sends files rather than hunks, and a small commit sends
+  // all of them. The first note has no rankable token at all; the second has
+  // tokens, none of which the diff shares.
+  const linked: Commit = { sha: "abc123def", subject: "Polish (#7)", body: "", author: "dev", prNumbers: [7] };
+  const files = Array.from({ length: 7 }, (_, i) => ({
+    path: `src/m${i}.ts`, status: "modified", additions: 1, deletions: 0,
+    patch: `@@ -1,1 +1,2 @@\n+const k${i} = ${i};\n` + (i === 0 ? "@@ -9,1 +10,2 @@\n+const z = 0;\n" : ""),
+  }));
+  const data = { repoLabel: "t/t", baseRef: "v1", headRef: "v2", notes: "", commits: [linked], files,
+    commitFiles: async () => files, warnings: [] as string[] };
+  for (const text of ["Updates and fixes (#7)", "Polished the onboarding flow (#7)"]) {
+    const { hunks } = await claimEvidence(data, claim(text, [7]), { maxHunks: 6, maxEvidenceChars: 20000 });
+    assert.deepEqual(hunks, files.map((f) => ({ path: f.path, hunk: f.patch })), text);
+  }
 });

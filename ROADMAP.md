@@ -158,15 +158,40 @@ at 2 files the every-file bar is trivially met (`jundot/omlx@v0.5.0`, issue
 that preceded this live in this file's git history and in the comments at
 the route in `src/verify.ts`.
 
-### 2. The six-hunk evidence cap drops a small anchored commit. OPEN
+### 2. The six-hunk evidence cap drops a small anchored commit. CLOSED 2026-12-01
 
-A three-case production trace (2026-10-05, against `0302db9`) found one
-measured evidence loss: on a Zed claim, the six-hunk selection cap cut hunks of
-a small anchored commit that a paired 12-hunk control kept; both reviewed
-claims still finished `verified`. Proposed, never acted on: keep the complete
-evidence of a small anchored commit when it fits the existing character budget.
-Plan, results and raw numbers: `git show 2237188` (removed from `docs/` on
-2026-10-13).
+Closed with the proposed rule, bounded: an anchored claim whose commit diff
+fits `maxEvidenceChars` — changelog files left out, and every hunk's
+`--- path` line and separator counted, so a commit of many one-line hunks
+cannot "fit" and send a prompt several times the budget — reaches the judge
+whole: ranked hunks first, the ones sharing no token with the note after
+them in diff order, so a commit the cap never cut builds the prompt it
+always built; a vague anchored note gets every file of such a commit, not
+the first six. An unanchored pool is the whole release and stays ranked and
+capped, as does an anchored pool one character over (`selectHunks`,
+`src/verify.ts`). The zed claim the 2026-10-05 trace found (`git show
+2237188`; `v1.13.2`, PR #62063, 12 hunks, 9,582 characters) is golden field case 45 and decides it: on its
+frozen evidence, fresh `claude-cli/haiku` draws read the six-hunk selection
+`partial` five times out of five — and the calibration run asked for
+`editor_tests.rs`, the regression test the cap dropped — and the whole commit
+`verified` five out of five, plus three of three calibration runs.
+Calibration: 40/45 with the six-hunk variant on a `main` copy, 41, 43 and
+42/45 with the whole commit. The August reference is extended by that one
+outcome, not re-frozen (43/45, field 2/2, gate still escalate-only): the
+other moves are haiku on byte-identical prompts — `authz-check-tightened`
+failed all four fresh runs that day and passed in August. Corpus, 123
+releases against a stub judge, `main` vs this rule: the same 3,212 judge
+calls; 539 prompts (16.8 %) in 56 releases change, +2.7 % prompt characters,
+the largest prompt unchanged at 39,953. A stub answering every claim
+`verified` puts the cost on record: second looks 1,068 → 1,103 (+35 of 3,203
+judged claims, 19 releases, +70 calls) — a fitting commit that also touches
+a manifest, CI or auth file now shows that file, and a `verified` resting on
+it is looked at twice, as on any evidence that touches one. `--add-golden`
+now stores the file list whenever a release path lies beyond the hunks; it
+compared a file count with a hunk count, which twelve hunks in four files
+defeat. With the judge off nothing moves — the selection is reached only by
+a judge call — so `mutate-notes`' rates and `SCORING_GENERATION` (8) stand,
+as for the judge-only change in `047ef21`.
 
 ---
 

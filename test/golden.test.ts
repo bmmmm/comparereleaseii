@@ -353,6 +353,21 @@ test("allPaths is stored only when the release has files beyond the hunks", asyn
   assert.equal("allPaths" in added.case, false, "one path, one hunk: the list would repeat the hunks");
 });
 
+test("allPaths is stored when the hunks outnumber the files but still leave one out", async () => {
+  // Three hunks of one file, a two-file release: counting hunks against
+  // files says there is nothing beyond them, and there is.
+  const { reportPath, goldenFile } = await fixture();
+  const three = releaseOf(
+    "@@ -1,3 +1,5 @@ fn register_access()\n+    let updated = 1;\n" +
+      "@@ -20,3 +22,5 @@ fn send_count()\n+    let count = 2;\n" +
+      "@@ -40,3 +44,5 @@ fn access_bypass()\n+    let bypass = 3;\n",
+  );
+  const added = await addGoldenCase({ reportPath, claimId: 3, verdict: "verified", goldenFile, load: async () => three });
+  assert.equal(added.case.hunks.length, 3);
+  assert.ok(added.case.hunks.every((h) => h.path === "src/db/models/send.rs"));
+  assert.deepEqual(added.case.allPaths, ["src/db/models/send.rs", "src/api/core/mod.rs"]);
+});
+
 test("a case name carries no leading or trailing dash from punctuation at the edges", () => {
   const edgy = report({ repoLabel: "/o/r", headRef: "v1.0." });
   assert.equal(goldenCaseName(edgy, 2), "o-r-v1-0-claim2");

@@ -166,7 +166,7 @@ hands the rules to your coding agent —
 
 Any OpenAI-compatible server (Ollama, MLX, LM Studio, vLLM, OpenRouter) works
 as judge; `--model` is auto-discovered from `/v1/models`. `--calibrate`
-measures a judge against a 44-case golden set (rubber-stamping and prompt
+measures a judge against a 45-case golden set (rubber-stamping and prompt
 injection included) and can rank every model your server offers;
 `--escalate auto` hands release-critical verdicts from a local judge to a
 stronger engine. Details and numbers: [docs/local-models.md](docs/local-models.md).

@@ -856,8 +856,8 @@ const MUTANTS: Mutant[] = [
   {
     guard: "a hunk that shares nothing with the claim is not ranked at all",
     file: "src/match.ts",
-    find: ".filter((r) => r.score > 0)",
-    replace: ".filter((r) => r.score >= 0)",
+    find: ".filter((r) => keepUnscored || r.score > 0)",
+    replace: ".filter((r) => keepUnscored || r.score >= 0)",
   },
   {
     guard: "a two-part number in prose (a score, a short version) is no identifier",
@@ -2435,8 +2435,8 @@ const MUTANTS: Mutant[] = [
   {
     guard: "allPaths is stored only when it lists more than the hunks",
     file: "src/golden.ts",
-    find: "allPaths.length > hunks.length",
-    replace: "allPaths.length >= hunks.length",
+    find: "allPaths.some((p) => !shown.has(p))",
+    replace: "allPaths.length > 0",
   },
   {
     guard: "a case name has no leading or trailing dash",
@@ -3237,6 +3237,73 @@ const MUTANTS: Mutant[] = [
     file: "src/metrics.ts",
     find: "\\.(test|spec)\\.[a-z0-9]+(\\.snap)?$/i;",
     replace: "\\.(test|spec)\\.[a-z0-9]+$/i;",
+  },
+  // small anchored commit keeps its evidence
+  {
+    guard: "small anchored commit keeps its evidence: an unanchored pool is the release, still capped",
+    file: "src/verify.ts",
+    find: "route.evidence.commitShas.length > 0 &&",
+    replace: "true &&",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a pool exactly the budget's size still fits",
+    file: "src/verify.ts",
+    find: "fit <= opts.maxEvidenceChars",
+    replace: "fit < opts.maxEvidenceChars",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a pool over the budget is ranked and capped",
+    file: "src/verify.ts",
+    find: "fit <= opts.maxEvidenceChars",
+    replace: "fit <= Infinity",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a fitting pool lifts the hunk cap",
+    file: "src/verify.ts",
+    find: "const cap = whole ? Infinity : opts.maxHunks;",
+    replace: "const cap = opts.maxHunks;",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: hunks sharing no token with the claim come too",
+    file: "src/verify.ts",
+    find: "rankHunks(claim, route.hunkPool, cap, whole)",
+    replace: "rankHunks(claim, route.hunkPool, cap)",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: rankHunks keeps unscored hunks when asked",
+    file: "src/match.ts",
+    find: ".filter((r) => keepUnscored || r.score > 0)",
+    replace: ".filter((r) => r.score > 0)",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a vague note gets every file of a fitting commit",
+    file: "src/verify.ts",
+    find: "source.slice(0, cap)",
+    replace: "source.slice(0, opts.maxHunks)",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a vague note still gets whole file patches",
+    file: "src/verify.ts",
+    find: "!ranked.some((h) => h.score > 0) &&",
+    replace: "!ranked.length &&",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: the fit counts the prompt header of every hunk",
+    file: "src/verify.ts",
+    find: "* (f.path.length + 7)",
+    replace: "* 0",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a changelog edit does not count against the fit",
+    file: "src/verify.ts",
+    find: "const fit = source.reduce(",
+    replace: "const fit = route.hunkPool.filter((f) => f.patch).reduce(",
+  },
+  {
+    guard: "small anchored commit keeps its evidence: a lifted case keeps the paths beyond its hunks",
+    file: "src/golden.ts",
+    find: "allPaths.some((p) => !shown.has(p))",
+    replace: "allPaths.length > hunks.length",
   },
 ];
 

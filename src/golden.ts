@@ -160,6 +160,7 @@ export async function addGoldenCase(
     );
   }
 
+  const shown = new Set(hunks.map((h) => h.path));
   const gc: GoldenCase = {
     name,
     // `field` unless a person says otherwise: a lifted case is a regression
@@ -171,8 +172,10 @@ export async function addGoldenCase(
     hunks,
     // Only when it adds something: the need protocol reads this list to see
     // which files exist beyond the hunks, and repeating the hunk paths says
-    // nothing. Bounded — a 3000-file release must not become the fixture.
-    ...(allPaths.length > hunks.length ? { allPaths: allPaths.slice(0, 200) } : {}),
+    // nothing. Paths, not counts: twelve hunks in four files of a nine-file
+    // release still leave five files the hunks never show. Bounded — a
+    // 3000-file release must not become the fixture.
+    ...(allPaths.some((p) => !shown.has(p)) ? { allPaths: allPaths.slice(0, 200) } : {}),
     expected: [opts.verdict],
     lifted: {
       repo: report.repoLabel,

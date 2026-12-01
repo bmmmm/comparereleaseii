@@ -529,16 +529,30 @@ function selectHunks(
   route: Pick<Route, "hunkPool" | "evidence">,
   opts: { maxHunks: number; maxEvidenceChars: number },
 ): Hunks {
-  let ranked = rankHunks(claim, route.hunkPool, opts.maxHunks);
-  if (!ranked.length && route.evidence.commitShas.length) {
+  // Changelog files stay out: the notes restating themselves is not
+  // evidence, and a changelog-only commit must not self-verify.
+  const source = route.hunkPool.filter((f) => f.patch && !isChangelogPath(f.path));
+  // An anchored pool is the diff of the commit the note itself names. When
+  // all of it fits the character budget, the hunk cap has nothing to choose
+  // between, only something to cut: zed v1.13.2's PR #62063 is twelve hunks
+  // and 9,582 characters, and its top six left out the regression test and
+  // the caller carrying the fix (ROADMAP, entry 2). An unanchored pool is the
+  // whole release — that is what the cap picks from. The fit counts the
+  // `--- path` line and separator the prompt puts before every hunk: without
+  // a cap, a commit of many one-line hunks would otherwise "fit" and send a
+  // prompt several times the budget.
+  const fit = source.reduce(
+    (n, f) => n + f.patch!.length + (f.patch!.match(/^@@/gm)?.length ?? 1) * (f.path.length + 7),
+    0,
+  );
+  const whole = route.evidence.commitShas.length > 0 && fit <= opts.maxEvidenceChars;
+  const cap = whole ? Infinity : opts.maxHunks;
+  let ranked = rankHunks(claim, route.hunkPool, cap, whole);
+  if (!ranked.some((h) => h.score > 0) && route.evidence.commitShas.length) {
     // Vague anchored claim ("Updates and fixes"): no token overlap to rank
-    // by, but the linked commit's own diff IS the evidence — send its head.
-    // Changelog files stay out: the notes restating themselves is not
-    // evidence, and a changelog-only commit must not self-verify.
-    ranked = route.hunkPool
-      .filter((f) => f.patch && !isChangelogPath(f.path))
-      .slice(0, opts.maxHunks)
-      .map((f) => ({ path: f.path, hunk: f.patch!, score: 0 }));
+    // by, but the linked commit's own diff IS the evidence — send its head,
+    // or all of it when it fits.
+    ranked = source.slice(0, cap).map((f) => ({ path: f.path, hunk: f.patch!, score: 0 }));
   }
   return capHunks(ranked, opts.maxEvidenceChars);
 }

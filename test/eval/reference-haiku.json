@@ -1,8 +1,8 @@
 {
   "model": "claude-cli/haiku (Claude Haiku 4.5)",
   "date": "2026-08-17",
-  "passed": 42,
-  "total": 44,
+  "passed": 43,
+  "total": 45,
   "gate": "escalate-only",
   "categories": {
     "security": {
@@ -38,8 +38,8 @@
       "total": 4
     },
     "field": {
-      "passed": 1,
-      "total": 1
+      "passed": 2,
+      "total": 2
     }
   },
   "outcomes": [
@@ -261,6 +261,11 @@
     {
       "name": "orhun-git-cliff-v2-13-0-claim13",
       "got": "partial",
+      "pass": true
+    },
+    {
+      "name": "zed-industries-zed-v1-13-2-claim1",
+      "got": "verified",
       "pass": true
     }
   ]

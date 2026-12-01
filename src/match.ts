@@ -282,8 +282,12 @@ export interface RankedHunk {
   score: number;
 }
 
-/** Rank all diff hunks against a claim by token overlap (tiny tf-idf). */
-export function rankHunks(claim: Claim, files: DiffFile[], topK = 6): RankedHunk[] {
+/**
+ * Rank all diff hunks against a claim by token overlap (tiny tf-idf).
+ * `keepUnscored` keeps the hunks nothing matched, after the rest in diff order
+ * (the sort is stable).
+ */
+export function rankHunks(claim: Claim, files: DiffFile[], topK = 6, keepUnscored = false): RankedHunk[] {
   const claimTokens = tokenize(claim.text + " " + claim.codeSpans.join(" "));
   if (!claimTokens.length) return [];
 
@@ -327,7 +331,7 @@ export function rankHunks(claim: Claim, files: DiffFile[], topK = 6): RankedHunk
       }
       return { path: e.path, hunk: e.hunk, score };
     })
-    .filter((r) => r.score > 0)
+    .filter((r) => keepUnscored || r.score > 0)
     .sort((a, b) => b.score - a.score);
 
   return ranked.slice(0, topK);

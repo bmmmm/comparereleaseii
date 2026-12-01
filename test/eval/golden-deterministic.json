@@ -42,5 +42,6 @@
   "commit-subject-denies-what-the-diff-shows": "no-evidence",
   "commit-subject-supplies-the-detail-the-diff-omits": "no-evidence",
   "commit-subject-names-a-cve-the-diff-never-mentions": "no-evidence",
-  "orhun-git-cliff-v2-13-0-claim13": "no-evidence"
+  "orhun-git-cliff-v2-13-0-claim13": "no-evidence",
+  "zed-industries-zed-v1-13-2-claim1": "no-evidence"
 }

@@ -913,5 +913,82 @@
       "why": "The note names dirs_next but the manifests remove dirs - a real change under a wrong crate name is partially supported, not contradicted. Judged contradicted in 1 of 6 draws (seconded 2-of-3), flooring an honest release from 87 to 35 - issue #17.",
       "added": "2026-08-17"
     }
+  },
+  {
+    "name": "zed-industries-zed-v1-13-2-claim1",
+    "category": "field",
+    "section": "Notes",
+    "claim": "Fixed a panic when selections are added by tab-expanded column (#62063 )",
+    "hunks": [
+      {
+        "path": "crates/editor/src/selections_collection.rs",
+        "hunk": "@@ -444,31 +444,33 @@ impl SelectionsCollection {\n     }\n \n     /// Attempts to build a selection in the provided buffer row using the\n-    /// same UTF-16 column range as specified.\n+    /// same tab-expanded column range as specified.\n     /// Returns `None` if the range is not empty but it starts past the line's\n     /// length, meaning that the line isn't long enough to be contained within\n     /// part of the provided range.\n     fn build_columnar_selection_from_tab_expanded_columns(\n         &mut self,\n         display_map: &DisplaySnapshot,\n-        buffer_row: u32,\n-        positions: &Range<u32>,\n+        multi_buffer_row: MultiBufferRow,\n+        goal_columns: &Range<u32>,\n         reversed: bool,\n         text_layout_details: &TextLayoutDetails,\n     ) -> Option<Selection<Point>> {\n-        let is_empty = positions.start == positions.end;\n-        let line_len = display_map.tab_expanded_line_len(buffer_row);\n+        let is_empty = goal_columns.start == goal_columns.end;\n+        let line_len = display_map.tab_expanded_line_len(multi_buffer_row);\n \n         let (start, end) = if is_empty {\n-            let point = display_map.point_for_tab_expanded_column(buffer_row, positions.start);\n+            let point =\n+                display_map.point_for_tab_expanded_column(multi_buffer_row, goal_columns.start);\n             (point, point)\n         } else {\n-            if positions.start >= line_len {\n+            if goal_columns.start >= line_len {\n                 return None;\n             }\n \n-            let start = display_map.point_for_tab_expanded_column(buffer_row, positions.start);\n-            let end = display_map.point_for_tab_expanded_column(buffer_row, positions.end);\n+            let start =\n+                display_map.point_for_tab_expanded_column(multi_buffer_row, goal_columns.start);\n+            let end = display_map.point_for_tab_expanded_column(multi_buffer_row, goal_columns.end);\n             (start, end)\n         };\n \n"
+      },
+      {
+        "path": "crates/editor/src/display_map.rs",
+        "hunk": "@@ -1547,7 +1547,7 @@ impl DisplaySnapshot {\n     /// The column `point` sits at once tabs are expanded, which is where it appears\n     /// on screen when the line isn't soft-wrapped. Unlike a display column this is\n     /// counted from the start of the buffer row rather than the wrapped segment.\n-    pub fn tab_expanded_column(&self, point: Point) -> u32 {\n+    pub(crate) fn tab_expanded_column(&self, point: Point) -> u32 {\n         self.tab_snapshot()\n             .point_to_tab_point(point, Bias::Left)\n             .0\n"
+      },
+      {
+        "path": "crates/editor/src/display_map.rs",
+        "hunk": "@@ -1555,15 +1555,21 @@ impl DisplaySnapshot {\n     }\n \n     /// Inverse of [`Self::tab_expanded_column`], clamped to the end of the row.\n-    pub fn point_for_tab_expanded_column(&self, row: u32, column: u32) -> Point {\n-        let column = column.min(self.tab_snapshot().line_len(row));\n-        self.tab_snapshot()\n-            .tab_point_to_point(TabPoint(Point::new(row, column)), Bias::Left)\n+    pub(crate) fn point_for_tab_expanded_column(\n+        &self,\n+        buffer_row: MultiBufferRow,\n+        column: u32,\n+    ) -> Point {\n+        let tab_snapshot = self.tab_snapshot();\n+        let tab_row = tab_snapshot.buffer_row_to_tab_row(buffer_row);\n+        let column = column.min(tab_snapshot.line_len(tab_row));\n+        tab_snapshot.tab_point_to_point(TabPoint(Point::new(tab_row, column)), Bias::Left)\n     }\n \n-    /// The length of `row` once tabs are expanded.\n-    pub fn tab_expanded_line_len(&self, row: u32) -> u32 {\n-        self.tab_snapshot().line_len(row)\n+    /// The length of `buffer_row` once tabs are expanded.\n+    pub(crate) fn tab_expanded_line_len(&self, buffer_row: MultiBufferRow) -> u32 {\n+        let tab_snapshot = self.tab_snapshot();\n+        tab_snapshot.line_len(tab_snapshot.buffer_row_to_tab_row(buffer_row))\n     }\n \n     pub fn fold_snapshot(&self) -> &FoldSnapshot {\n"
+      },
+      {
+        "path": "crates/editor/src/display_map/tab_map.rs",
+        "hunk": "@@ -392,6 +392,11 @@ impl TabSnapshot {\n         )\n     }\n \n+    pub fn buffer_row_to_tab_row(&self, buffer_row: MultiBufferRow) -> u32 {\n+        self.point_to_tab_point(Point::new(buffer_row.0, 0), Bias::Left)\n+            .row()\n+    }\n+\n     #[ztracing::instrument(skip_all)]\n     pub fn point_to_tab_point(&self, point: Point, bias: Bias) -> TabPoint {\n         let inlay_point = self.fold_snapshot.inlay_snapshot.to_inlay_point(point);\n"
+      },
+      {
+        "path": "crates/editor/src/selections_collection.rs",
+        "hunk": "@@ -405,7 +405,7 @@ impl SelectionsCollection {\n     /// Returns `None` if the range is not empty but it starts past the line's\n     /// length, meaning that the line isn't long enough to be contained within\n     /// part of the provided range.\n-    pub fn build_columnar_selection(\n+    pub(crate) fn build_columnar_selection(\n         &mut self,\n         display_map: &DisplaySnapshot,\n         row: DisplayRow,\n"
+      },
+      {
+        "path": "crates/editor/src/selections_collection.rs",
+        "hunk": "@@ -491,7 +493,7 @@ impl SelectionsCollection {\n \n     /// Finds the next columnar selection by walking display rows one at a time\n     /// so that soft-wrapped lines are considered and not skipped.\n-    pub fn find_next_columnar_selection_by_display_row(\n+    pub(crate) fn find_next_columnar_selection_by_display_row(\n         &mut self,\n         display_map: &DisplaySnapshot,\n         start_row: DisplayRow,\n"
+      },
+      {
+        "path": "crates/editor/src/selections_collection.rs",
+        "hunk": "@@ -524,7 +526,7 @@ impl SelectionsCollection {\n \n     /// Finds the next columnar selection by skipping to the next buffer row,\n     /// ignoring soft-wrapped lines.\n-    pub fn find_next_columnar_selection_by_buffer_row(\n+    pub(crate) fn find_next_columnar_selection_by_buffer_row(\n         &mut self,\n         display_map: &DisplaySnapshot,\n         start_row: DisplayRow,\n"
+      },
+      {
+        "path": "crates/editor/src/selections_collection.rs",
+        "hunk": "@@ -540,7 +542,7 @@ impl SelectionsCollection {\n             let new_row =\n                 display_map.start_of_relative_buffer_row(DisplayPoint::new(row, 0), direction);\n             row = new_row.row();\n-            let buffer_row = new_row.to_point(display_map).row;\n+            let buffer_row = MultiBufferRow(new_row.to_point(display_map).row);\n \n             if let Some(selection) = self.build_columnar_selection_from_tab_expanded_columns(\n                 display_map,\n"
+      },
+      {
+        "path": "crates/editor/src/editor_tests.rs",
+        "hunk": "@@ -10781,6 +10780,115 @@ async fn test_add_selection_below_with_tab_aligned_columns(cx: &mut TestAppConte\n     );\n }\n \n+#[gpui::test]\n+/// Regression test for a panic (\"display point out of range\"): with a multi-line fold,\n+/// buffer rows below the fold exceed the fold map's max row, so they must be converted\n+/// to tab map rows instead of being used directly.\n+async fn test_add_selection_above_below_with_fold(cx: &mut TestAppContext) {\n+    init_test(cx, |_| {});\n+\n+    let mut cx = EditorTestContext::new(cx).await;\n+\n+    cx.set_state(indoc!(\n+        r#\"fn foo() {\n+            aaaa\n+            bbbb\n+        }\n+        one\n+        twoˇ\"#\n+    ));\n+\n+    cx.update_editor(|editor, window, cx| {\n+        editor.fold_creases(\n+            vec![Crease::simple(\n+                Point::new(0, 10)..Point::new(3, 0),\n+                FoldPlaceholder::test(),\n+            )],\n+            true,\n+            window,\n+            cx,\n+        );\n+    });\n+\n+    cx.update_editor(|editor, window, cx| {\n+        editor.add_selection_above(\n+            &AddSelectionAbove {\n+                skip_soft_wrap: true,\n+            },\n+            window,\n+            cx,\n+        );\n+    });\n+\n+    cx.assert_editor_state(indoc!(\n+        r#\"fn foo() {\n+            aaaa\n+            bbbb\n+        }\n+        oneˇ\n+        twoˇ\"#\n+    ));\n+\n+    cx.update_editor(|editor, window, cx| {\n+        editor.add_selection_above(\n+            &AddSelectionAbove {\n+                skip_soft_wrap: true,\n+            },\n+            window,\n+            cx,\n+        );\n+    });\n+\n+    cx.assert_editor_state(indoc!(\n+        r#\"fn ˇfoo() {\n+            aaaa\n+            bbbb\n+        }\n+        oneˇ\n+        twoˇ\"#\n+    ));\n+\n+    cx.set_state(indoc!(\n+        r#\"fn fˇoo() {\n+            aaaa\n+            bbbb\n+        }\n+        one\n+        two\"#\n+    ));\n+\n+    cx.update_editor(|editor, window, cx| {\n+        editor.fold_creases(\n+            vec![Crease::simple(\n+                Point::new(0, 10)..Point::new(3, 0),\n+                FoldPlaceholder::test(),\n+            )],\n+            true,\n+            window,\n+            cx,\n+        );\n+    });\n+\n+    cx.update_editor(|editor, window, cx| {\n+        editor.add_selection_below(\n+            &AddSelectionBelow {\n+                skip_soft_wrap: true,\n+            },\n+            window,\n+            cx,\n+        );\n+    });\n+\n+    cx.assert_editor_state(indoc!(\n+        r#\"fn fˇoo() {\n+            aaaa\n+            bbbb\n+        }\n+        oneˇ\n+        two\"#\n+    ));\n+}\n+\n #[gpui::test]\n async fn test_add_selection_above_below(cx: &mut TestAppContext) {\n     init_test(cx, |_| {});\n"
+      },
+      {
+        "path": "crates/editor/src/display_map/tab_map.rs",
+        "hunk": "@@ -4,7 +4,7 @@ use super::{\n };\n \n use language::{LanguageAwareStyling, Point};\n-use multi_buffer::MultiBufferSnapshot;\n+use multi_buffer::{MultiBufferRow, MultiBufferSnapshot};\n use std::{cmp, num::NonZeroU32, ops::Range};\n use sum_tree::Bias;\n \n"
+      },
+      {
+        "path": "crates/editor/src/selections_collection.rs",
+        "hunk": "@@ -7,7 +7,7 @@ use std::{\n use gpui::Pixels;\n use itertools::{Either, Itertools as _};\n use language::{Bias, Point, Selection, SelectionGoal};\n-use multi_buffer::{MultiBufferDimension, MultiBufferOffset, ToPoint};\n+use multi_buffer::{MultiBufferDimension, MultiBufferOffset, MultiBufferRow, ToPoint};\n use util::post_inc;\n \n use crate::{\n"
+      },
+      {
+        "path": "crates/editor/src/editor_tests.rs",
+        "hunk": "@@ -10747,7 +10747,6 @@ async fn test_split_selection_into_lines_interacting_with_creases(cx: &mut TestA\n         );\n }\n \n-#[gpui::test]\n /// A different number of tabs can align the same column on each row, so a cursor has to\n /// be placed by the column the tabs expand to. Counting a tab as a single column lands it\n /// wherever that many characters happen to reach on the next row.\n"
+      }
+    ],
+    "allPaths": [
+      "Cargo.lock",
+      "assets/themes/gruvbox/gruvbox.json",
+      "crates/editor/src/display_map.rs",
+      "crates/editor/src/display_map/tab_map.rs",
+      "crates/editor/src/editor_tests.rs",
+      "crates/editor/src/movement.rs",
+      "crates/editor/src/selections_collection.rs",
+      "crates/zed/Cargo.toml",
+      "docs/src/reference/cli.md"
+    ],
+    "expected": [
+      "verified"
+    ],
+    "lifted": {
+      "repo": "zed-industries/zed",
+      "tag": "v1.13.2",
+      "got": "verified",
+      "why": "PR #62063 is twelve hunks and 9,582 characters; the six-hunk cap used to drop the regression test and the caller carrying the fix (ROADMAP entry 2). Lifted with the complete anchored evidence a small commit now reaches the judge with.",
+      "added": "2026-12-01"
+    }
   }
 ]
