@@ -405,11 +405,16 @@ test("loadGithubRelease: a budget cut sends the release to the clone; an empty f
     JSON.stringify(compare([patched("README.md", 200_000), blob("src/a.ts", "3".repeat(40)), blob("src/b.ts", "4".repeat(40))])),
   );
   await writeFile(
+    join(dir, "one.json"),
+    JSON.stringify(compare([patched("README.md", 200_000), blob("src/a.ts", "3".repeat(40))])),
+  );
+  await writeFile(
     join(dir, "gh"),
     `#!/usr/bin/env bash
 case "$2" in
   */compare/v1...v2) cat "${join(dir, "small.json")}" ;;
   */compare/v0...v2) cat "${join(dir, "cut.json")}" ;;
+  */compare/v9...v2) cat "${join(dir, "one.json")}" ;;
   */releases/tags/*) echo '{"tag_name":"v2","name":"v2","body":"","prerelease":false,"draft":false}' ;;
   *) echo "unexpected $2" >&2; exit 1 ;;
 esac
@@ -439,6 +444,11 @@ esac
         ["src/b.ts", "no reviewable patch"],
       ],
       "should the fallback fail, the cut files are still unreviewed",
+    );
+    const one = await loadGithubRelease({ repo: "o/r", tag: "v2", base: "v9" });
+    assert.ok(
+      one.warnings.some((w) => w.startsWith("Compare API: 1 file: patch omitted by the forge")),
+      one.warnings.join("\n"),
     );
   } finally {
     process.env.PATH = previousPath;

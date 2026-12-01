@@ -401,7 +401,7 @@ export async function loadGithubRelease(opts: {
   if (omitted) {
     truncated = true;
     warnings.push(
-      `Compare API: ${omitted} files: patch omitted by the forge (diff budget exhausted) — use a local clone (--local) for full coverage.`,
+      `Compare API: ${omitted} file${omitted === 1 ? "" : "s"}: patch omitted by the forge (diff budget exhausted) — use a local clone (--local) for full coverage.`,
     );
   }
 
