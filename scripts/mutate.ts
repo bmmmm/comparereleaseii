@@ -3545,8 +3545,8 @@ const MUTANTS: Mutant[] = [
   {
     guard: "a diff that does not name every file the JSON did does not replace it",
     file: "src/sources/github.ts",
-    find: "if (files.every((f) => paths.has(f.path))) return whole;",
-    replace: "if (whole.length >= files.length) return whole;",
+    find: "if (files.every((f) => paths.has(f.path))) {",
+    replace: "if (whole.length >= files.length) {",
   },
   {
     guard: "a refused diff keeps the JSON's files",
@@ -3571,6 +3571,18 @@ const MUTANTS: Mutant[] = [
     file: "src/sources/github.ts",
     find: "        data.truncated = true;\n",
     replace: "",
+  },
+  {
+    guard: "a cut commit read whole keeps the JSON's empty files empty",
+    file: "src/sources/github.ts",
+    find: "return whole.map((f) => (empty.has(f.path) ? { ...f, empty: true } : f));",
+    replace: "return whole;",
+  },
+  {
+    guard: "a diff's abbreviated blob id does not make a file empty",
+    file: "src/sources/local.ts",
+    find: 'ids?.[status === "removed" ? 1 : 2] === EMPTY_BLOB',
+    replace: 'EMPTY_BLOB.startsWith(ids?.[status === "removed" ? 1 : 2] ?? "-")',
   },
   {
     guard: "a kept cut diff's warning says why",

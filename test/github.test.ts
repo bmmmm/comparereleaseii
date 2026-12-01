@@ -491,17 +491,29 @@ test("loadGithubRelease: a commit the forge cut short is read whole from its dif
           `diff --git a/${f.path} b/${f.path}\nindex 1111111..2222222 100644\n--- a/${f.path}\n+++ b/${f.path}\n@@ -1 +1,${f.lines + 1} @@\n x\n${"+y\n".repeat(f.lines)}`,
       )
       .join("");
+  const emptyBlob = createHash("sha1").update("blob 0\0").digest("hex");
   const commits: Record<string, { json: unknown[]; diff?: string }> = {
     // Measured shape (nextcloud/desktop 171e4c8648): path order, about 1 MiB
     // of patch, then files that lost their patch, most keeping their counts
     // (`wfp.rs` in sandbox-runtime 63bd1a6e82 read 0/0).
+    // The diff abbreviates blob ids: `e69de29` names the empty blob, and
+    // a binary ground to it too.
     cut: {
-      json: [patched("README.md", 200_000), counted("src/a.ts", 0), counted("src/b.ts", 1)],
-      diff: diffOf([
-        { path: "README.md", lines: 200_000 },
-        { path: "src/a.ts", lines: 3 },
-        { path: "src/b.ts", lines: 1 },
-      ]),
+      json: [
+        patched("README.md", 200_000),
+        counted("src/a.ts", 0),
+        counted("src/b.ts", 1),
+        { filename: "src/empty.ts", status: "added", additions: 0, deletions: 0, sha: emptyBlob },
+        { filename: "tools/ground", status: "added", additions: 0, deletions: 0, sha: "5".repeat(40) },
+      ],
+      diff:
+        diffOf([
+          { path: "README.md", lines: 200_000 },
+          { path: "src/a.ts", lines: 3 },
+          { path: "src/b.ts", lines: 1 },
+        ]) +
+        "diff --git a/src/empty.ts b/src/empty.ts\nnew file mode 100644\nindex 0000000..e69de29\n" +
+        "diff --git a/tools/ground b/tools/ground\nnew file mode 100755\nindex 0000000..e69de29\nBinary files /dev/null and b/tools/ground differ\n",
     },
     page: {
       json: Array.from({ length: 300 }, (_, i) => patched(`f${String(i).padStart(3, "0")}.ts`, 1)),
@@ -579,8 +591,15 @@ esac
         ["README.md", 200_000, true],
         ["src/a.ts", 3, true],
         ["src/b.ts", 1, true],
+        ["src/empty.ts", 0, false],
+        ["tools/ground", 0, false],
       ],
       "the files past the budget carry their hunks",
+    );
+    assert.deepEqual(
+      cut.map((f) => [f.path, opacityIssue(f)]).filter(([, o]) => o),
+      [["tools/ground", "no reviewable patch"]],
+      "the empty file is known by the JSON's whole blob id, not by the diff's abbreviation",
     );
     assert.equal((await data.commitFiles("page")).length, 301, "the files past the first page are there");
     assert.deepEqual(

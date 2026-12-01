@@ -458,7 +458,13 @@ export async function loadGithubRelease(opts: {
         try {
           const whole = parseUnifiedDiff(await ghText(["api", path, "-H", "Accept: application/vnd.github.diff"]));
           const paths = new Set(whole.map((f) => f.path));
-          if (files.every((f) => paths.has(f.path))) return whole;
+          if (files.every((f) => paths.has(f.path))) {
+            // The diff abbreviates blob ids, and seven hex digits are cheap
+            // to grind a binary to: an empty file is known by the JSON's
+            // whole id, so one past its first page stays opaque.
+            const empty = new Set(files.filter((f) => f.empty).map((f) => f.path));
+            return whole.map((f) => (empty.has(f.path) ? { ...f, empty: true } : f));
+          }
           reason = "the diff does not name every file";
         } catch (err) {
           if (isRateLimited((err as Error).message)) throw err;
