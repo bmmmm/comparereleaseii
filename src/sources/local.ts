@@ -46,15 +46,49 @@ export function gitReason(err: Error): string {
 /** git's well-known empty tree — the diff base for a repo's first release. */
 export const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
+/** The byte each C escape git writes in a quoted path stands for. */
+const C_ESCAPE: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+
+/**
+ * A path as git prints it: bare, or in double quotes with C escapes when it
+ * holds a byte git will not print raw — any non-ASCII one under the default
+ * core.quotePath, a tab, a quote. An octal escape is one byte of UTF-8.
+ */
+function unquotePath(printed: string): string {
+  const quoted = printed.match(/^"((?:[^"\\]|\\.)*)"$/);
+  if (!quoted) return printed;
+  const bytes: number[] = [];
+  for (const [, octal, escaped, plain] of quoted[1].matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/g)) {
+    if (octal) bytes.push(parseInt(octal, 8));
+    else if (escaped) bytes.push(C_ESCAPE[escaped] ?? escaped.charCodeAt(0));
+    else bytes.push(...Buffer.from(plain, "utf8"));
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+/**
+ * The path a `diff --git` chunk changes. A rename or copy names it on a line
+ * of its own; otherwise the header names one path twice, so it splits in
+ * half. Split at its last " b/" instead, `p b/q.txt` read as `q.txt`, and a
+ * quoted header was skipped outright: the file left the diff unseen.
+ */
+function chunkPath(header: string, chunk: string): string | undefined {
+  const moved = chunk.match(/^(?:rename|copy) to (.+)$/m);
+  if (moved) return unquotePath(moved[1]);
+  const names = header.slice("diff --git ".length);
+  const quoted = names.match(/^"(?:[^"\\]|\\.)*" ("(?:[^"\\]|\\.)*")$/);
+  if (quoted) return unquotePath(quoted[1]).replace(/^b\//, "");
+  const path = names.slice(2, (names.length - 1) / 2);
+  return names === `a/${path} b/${path}` ? path : undefined;
+}
+
 /** Parse `git diff --patch` output into per-file entries. */
 export function parseUnifiedDiff(diff: string): DiffFile[] {
   const files: DiffFile[] = [];
   const chunks = diff.split(/^(?=diff --git )/m).filter((c) => c.trim());
   for (const chunk of chunks) {
-    const header = chunk.split("\n", 1)[0];
-    const pathMatch = header.match(/^diff --git a\/(.*) b\/(.*)$/);
-    if (!pathMatch) continue;
-    const path = pathMatch[2];
+    const path = chunkPath(chunk.split("\n", 1)[0], chunk);
+    if (path === undefined) continue;
     let status = "modified";
     if (/^new file mode/m.test(chunk)) status = "added";
     else if (/^deleted file mode/m.test(chunk)) status = "removed";

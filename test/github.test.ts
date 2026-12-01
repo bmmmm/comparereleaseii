@@ -517,14 +517,18 @@ test("loadGithubRelease: a commit the forge cut short is read whole from its dif
     refused: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
     blank: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)], diff: "" },
     limited: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
-    // git quotes a non-ASCII path, and the parser skips a header it cannot
-    // read: 301 files in the diff parse to 300, as many as the JSON's page,
-    // with `docs/ä.md` gone. A count would take the diff.
+    // git quotes a non-ASCII path in the diff; the JSON spells it out.
     quoted: {
       json: [...Array.from({ length: 299 }, (_, i) => patched(`f${String(i).padStart(3, "0")}.ts`, 1)), patched("docs/ä.md", 1)],
       diff:
         diffOf(Array.from({ length: 300 }, (_, i) => ({ path: `f${String(i).padStart(3, "0")}.ts`, lines: 1 }))) +
         `diff --git "a/docs/\\303\\244.md" "b/docs/\\303\\244.md"\nindex 1111111..2222222 100644\n--- "a/docs/\\303\\244.md"\n+++ "b/docs/\\303\\244.md"\n@@ -1 +1,2 @@\n x\n+y\n`,
+    },
+    // As many files as the JSON's page, but `docs/x.md` is not among them:
+    // a count would take the diff.
+    swapped: {
+      json: [...Array.from({ length: 299 }, (_, i) => patched(`f${String(i).padStart(3, "0")}.ts`, 1)), patched("docs/x.md", 1)],
+      diff: diffOf(Array.from({ length: 300 }, (_, i) => ({ path: `f${String(i).padStart(3, "0")}.ts`, lines: 1 }))),
     },
   };
   for (const [sha, c] of Object.entries(commits)) {
@@ -599,8 +603,11 @@ esac
       );
     await jsonOnly("refused");
     const quoted = await data.commitFiles("quoted");
-    assert.equal(quoted.length, 300);
-    assert.ok(quoted.some((f) => f.path === "docs/ä.md"), "a file the diff could not name is not dropped");
+    assert.equal(quoted.length, 301, "a quoted path is read from the diff");
+    assert.ok(quoted.find((f) => f.path === "docs/ä.md")?.patch?.includes("+y"));
+    const swapped = await data.commitFiles("swapped");
+    assert.equal(swapped.length, 300);
+    assert.ok(swapped.some((f) => f.path === "docs/x.md"), "a file the diff does not name is not dropped");
     await jsonOnly("blank");
     await assert.rejects(
       () => data.commitFiles("limited"),
@@ -617,8 +624,8 @@ esac
         .sort(),
       [
         "Commit blank: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
-        "Commit quoted: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
         "Commit refused: GitHub may have cut its diff short and the whole diff could not be used (gh: HTTP 502: Bad Gateway)",
+        "Commit swapped: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
       ],
       data.warnings.join("\n"),
     );
@@ -628,7 +635,7 @@ esac
       .map((l) => l.split(" ")[0].split("/").pop());
     assert.deepEqual(
       diffRequests,
-      ["cut", "page", "refused", "quoted", "blank", "limited"],
+      ["cut", "page", "refused", "quoted", "swapped", "blank", "limited"],
       "only a cut commit is fetched twice",
     );
   } finally {

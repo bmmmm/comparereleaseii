@@ -453,8 +453,7 @@ export async function loadGithubRelease(opts: {
         // limit is no answer; anything else keeps what the JSON did say, and
         // says so — a cut diff can read as better documented. The diff
         // must name every file the JSON did: the parser skips a header it
-        // cannot read (a quoted non-ASCII path), and past 300 files a count
-        // would not notice.
+        // cannot read, and past 300 files a count would not notice.
         let reason: string;
         try {
           const whole = parseUnifiedDiff(await ghText(["api", path, "-H", "Accept: application/vnd.github.diff"]));

@@ -3597,6 +3597,42 @@ const MUTANTS: Mutant[] = [
     replace: "f.sha === EMPTY_BLOB",
   },
   {
+    guard: "a quoted path in a diff is read, not skipped",
+    file: "src/sources/local.ts",
+    find: 'if (quoted) return unquotePath(quoted[1]).replace(/^b\\//, "");',
+    replace: "if (quoted) return undefined;",
+  },
+  {
+    guard: "an octal escape in a quoted path is a byte of UTF-8",
+    file: "src/sources/local.ts",
+    find: "if (octal) bytes.push(parseInt(octal, 8));",
+    replace: "if (octal) bytes.push(...Buffer.from(octal));",
+  },
+  {
+    guard: "a C escape in a quoted path is the byte it stands for",
+    file: "src/sources/local.ts",
+    find: "C_ESCAPE[escaped] ?? escaped.charCodeAt(0)",
+    replace: "escaped.charCodeAt(0)",
+  },
+  {
+    guard: "a diff header naming one path twice splits in half, not at its last ' b/'",
+    file: "src/sources/local.ts",
+    find: "names.slice(2, (names.length - 1) / 2)",
+    replace: 'names.slice(2, names.lastIndexOf(" b/"))',
+  },
+  {
+    guard: "a renamed file's path comes from its rename line",
+    file: "src/sources/local.ts",
+    find: "  if (moved) return unquotePath(moved[1]);\n",
+    replace: "",
+  },
+  {
+    guard: "a rename line's quoted path is unquoted",
+    file: "src/sources/local.ts",
+    find: "if (moved) return unquotePath(moved[1]);",
+    replace: "if (moved) return moved[1];",
+  },
+  {
     guard: "an empty file in a clone's diff is marked empty",
     file: "src/sources/local.ts",
     find: "      ...(empty ? { empty: true } : {}),\n",

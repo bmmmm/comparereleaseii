@@ -936,3 +936,48 @@ test("an empty file in a clone's diff is not an opaque change; a binary still is
   const removed = await range.commitFiles((await git("rev-parse", "HEAD")).stdout.trim());
   assert.deepEqual(removed.map((f) => [f.path, f.status, opacityIssue(f)]), [["gone", "removed", null]]);
 });
+
+// git quotes a path it will not print raw (non-ASCII under the default
+// core.quotePath, a tab, a quote, a backslash), and a path holding " b/"
+// makes the header ambiguous. The parser skipped the first and misread the
+// second, so the file left the diff unseen.
+test("a quoted path, or one holding ' b/', keeps its file in a clone's diff", async (t) => {
+  const repo = await tempDir(t, "crii-local-test-");
+  const git = (...args: string[]) => exec("git", ["-C", repo, ...args]);
+  await git("init", "-q");
+  await git("config", "user.email", "test@example.invalid");
+  await git("config", "user.name", "test");
+  await mkdir(join(repo, "p b"));
+  await mkdir(join(repo, "x b"));
+  for (const name of ["ä.md", "p b/q.txt", "tab\tname.txt", 'quo"te.txt', "back\\slash.txt", "x b/old.txt", "ü.txt"]) {
+    await writeFile(join(repo, name), `${name}\n`);
+  }
+  await git("add", ".");
+  await git("commit", "-q", "-m", "first commit");
+  // A rename names two paths, so its header cannot split in half.
+  await git("mv", "x b/old.txt", "x b/new.txt");
+  await git("mv", "ü.txt", "ö.txt");
+  await git("commit", "-q", "-m", "second commit");
+
+  const range = await loadLocalRange(repo, EMPTY_TREE, "HEAD");
+  assert.deepEqual(
+    range.files.map((f) => [f.path, f.additions]).sort(),
+    [
+      ["back\\slash.txt", 1],
+      ["p b/q.txt", 1],
+      ['quo"te.txt', 1],
+      ["tab\tname.txt", 1],
+      ["x b/new.txt", 1],
+      ["ä.md", 1],
+      ["ö.txt", 1],
+    ],
+  );
+  const moved = await range.commitFiles((await git("rev-parse", "HEAD")).stdout.trim());
+  assert.deepEqual(
+    moved.map((f) => [f.path, f.status]).sort(),
+    [
+      ["x b/new.txt", "renamed"],
+      ["ö.txt", "renamed"],
+    ],
+  );
+});
