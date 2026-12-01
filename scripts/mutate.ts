@@ -3551,8 +3551,8 @@ const MUTANTS: Mutant[] = [
   {
     guard: "a refused diff keeps the JSON's files",
     file: "src/sources/github.ts",
-    find: "          if (isRateLimited((err as Error).message)) throw err;\n          reason = gitReason",
-    replace: "          throw err;\n          reason = gitReason",
+    find: "          if (isRateLimited((err as Error).message)) throw err;\n          if ((err as NodeJS",
+    replace: "          throw err;\n          if ((err as NodeJS",
   },
   {
     guard: "a rate limit on the diff is no answer",
@@ -3583,6 +3583,24 @@ const MUTANTS: Mutant[] = [
     file: "src/sources/local.ts",
     find: 'ids?.[status === "removed" ? 1 : 2] === EMPTY_BLOB',
     replace: 'EMPTY_BLOB.startsWith(ids?.[status === "removed" ? 1 : 2] ?? "-")',
+  },
+  {
+    guard: "a commit diff past the output cap gives no way out that meets the same cap",
+    file: "src/sources/github.ts",
+    find: '(err as NodeJS.ErrnoException).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"',
+    replace: "false",
+  },
+  {
+    guard: "a commit diff past the output cap does not send the reader to a clone",
+    file: "src/sources/github.ts",
+    find: '            wayOut = "";\n',
+    replace: "",
+  },
+  {
+    guard: "the output cap is told apart from a failure by its code",
+    file: "src/util.ts",
+    find: '{ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" },',
+    replace: "{},",
   },
   {
     guard: "a kept cut diff's warning says why",

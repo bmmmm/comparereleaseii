@@ -43,10 +43,15 @@ export function run(
         if (err) {
           if (/maxBuffer/i.test(err.message)) {
             const mb = Math.round(maxBuffer / (1024 * 1024));
+            // Node's code for it, so a caller whose own way out differs
+            // can tell the cap from a failure without matching this text.
             reject(
-              new Error(
-                `${cmd} produced more output than the ${mb} MB this tool parses in memory — ` +
-                  `for a huge release diff, narrow the range with --base or check a smaller release.`,
+              Object.assign(
+                new Error(
+                  `${cmd} produced more output than the ${mb} MB this tool parses in memory — ` +
+                    `for a huge release diff, narrow the range with --base or check a smaller release.`,
+                ),
+                { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" },
               ),
             );
             return;

@@ -455,6 +455,7 @@ export async function loadGithubRelease(opts: {
         // must name every file the JSON did: the parser skips a header it
         // cannot read, and past 300 files a count would not notice.
         let reason: string;
+        let wayOut = "; use a local clone (--local) for full coverage";
         try {
           const whole = parseUnifiedDiff(await ghText(["api", path, "-H", "Accept: application/vnd.github.diff"]));
           const paths = new Set(whole.map((f) => f.path));
@@ -468,10 +469,17 @@ export async function loadGithubRelease(opts: {
           reason = "the diff does not name every file";
         } catch (err) {
           if (isRateLimited((err as Error).message)) throw err;
-          reason = gitReason(err as Error);
+          if ((err as NodeJS.ErrnoException).code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+            // run()'s way out narrows a release's range, and a clone's `git
+            // show` of this commit meets the same cap: neither is one here.
+            reason = (err as Error).message.split(" — ")[0];
+            wayOut = "";
+          } else {
+            reason = gitReason(err as Error);
+          }
         }
         warnings.push(
-          `Commit ${sha.slice(0, 10)}: GitHub may have cut its diff short and the whole diff could not be used (${reason}) — scored on what the commit endpoint sent; use a local clone (--local) for full coverage.`,
+          `Commit ${sha.slice(0, 10)}: GitHub may have cut its diff short and the whole diff could not be used (${reason}) — scored on what the commit endpoint sent${wayOut}.`,
         );
         // Part of the release went unread, as under a capped compare: the
         // report says so without a reader matching warning text, and so

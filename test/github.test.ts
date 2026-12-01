@@ -529,6 +529,7 @@ test("loadGithubRelease: a commit the forge cut short is read whole from its dif
     refused: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
     blank: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)], diff: "" },
     limited: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
+    huge: { json: [patched("README.md", 200_000), counted("src/a.ts", 3)] },
     // git quotes a non-ASCII path in the diff; the JSON spells it out.
     quoted: {
       json: [...Array.from({ length: 299 }, (_, i) => patched(`f${String(i).padStart(3, "0")}.ts`, 1)), patched("docs/ä.md", 1)],
@@ -566,6 +567,7 @@ if [ "$3 $4" = "-H Accept: application/vnd.github.diff" ]; then
   case "$sha" in
     refused) echo "gh: HTTP 502: Bad Gateway" >&2; exit 1 ;;
     limited) echo "gh: API rate limit exceeded for user ID 1" >&2; exit 1 ;;
+    huge) head -c 70000000 /dev/zero; exit 0 ;;
   esac
   [ -f "${dir}/$sha.diff" ] || { echo "unexpected diff request $2" >&2; exit 1; }
   cat "${dir}/$sha.diff"; exit 0
@@ -630,6 +632,15 @@ esac
     assert.equal(swapped.length, 300);
     assert.ok(swapped.some((f) => f.path === "docs/x.md"), "a file the diff does not name is not dropped");
     await jsonOnly("blank");
+    // Past the output cap a clone's `git show` meets the same cap, and a
+    // narrower range is no way out for one commit: no advice is the honest one.
+    await jsonOnly("huge");
+    assert.ok(
+      data.warnings.includes(
+        "Commit huge: GitHub may have cut its diff short and the whole diff could not be used (gh produced more output than the 64 MB this tool parses in memory) — scored on what the commit endpoint sent.",
+      ),
+      data.warnings.join("\n"),
+    );
     await assert.rejects(
       () => data.commitFiles("limited"),
       (err: Error) => /rate limit/i.test(err.message),
@@ -645,6 +656,7 @@ esac
         .sort(),
       [
         "Commit blank: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
+        "Commit huge: GitHub may have cut its diff short and the whole diff could not be used (gh produced more output than the 64 MB this tool parses in memory)",
         "Commit refused: GitHub may have cut its diff short and the whole diff could not be used (gh: HTTP 502: Bad Gateway)",
         "Commit swapped: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
       ],
@@ -656,7 +668,7 @@ esac
       .map((l) => l.split(" ")[0].split("/").pop());
     assert.deepEqual(
       diffRequests,
-      ["cut", "page", "refused", "quoted", "swapped", "blank", "limited"],
+      ["cut", "page", "refused", "quoted", "swapped", "blank", "huge", "limited"],
       "only a cut commit is fetched twice",
     );
   } finally {
