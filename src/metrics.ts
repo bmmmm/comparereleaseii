@@ -152,6 +152,24 @@ import {
  * snapshots already sat under `tests/` keep scores, flags and results
  * bit-identical. Only the category rollup and the file's sensitive marker
  * change.
+ *
+ * In the same generation, risk stops scoring a diff the forge cut short, and
+ * empty files. GitHub's compare API sends patches in path order until about
+ * 1 MiB of them went out and lists every later file as 0/0 without a patch;
+ * nothing noticed the cut, so each such file read as an `opaque-change`
+ * ("no reviewable patch"), and so did an empty file, on every path. The cut
+ * now sets `truncated` (`markOmittedPatches` in `src/sources/github.ts`), so
+ * the existing partial-clone fallback scores the real diff; should the
+ * fallback fail, every marked file keeps its flag. An empty file is known by
+ * git's empty blob id: the API's `sha`, a clone's `index` line under
+ * `--full-index`. No weight or threshold moved; the input did. This
+ * repository's v0.14.0, judge off: against v0.4.0, opaque-change 86 → 0
+ * (risk 0 → 90, overall 45 → 83, questionable → minor gaps); against
+ * v0.5.0, 41 → 0 (the same scores). With the fallback made to fail, 85 of
+ * the 86 stay, the empty `docs/.nojekyll` is the one that goes, and a
+ * warning names the cut. All four validation rows and the fabricated
+ * negative control are byte-identical under --judge off. Not measured on the
+ * corpus.
  */
 export const SCORING_GENERATION = 9;
 
