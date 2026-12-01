@@ -3514,8 +3514,14 @@ const MUTANTS: Mutant[] = [
   {
     guard: "the forge's empty blob marks a file empty",
     file: "src/sources/github.ts",
-    find: "f.sha === EMPTY_BLOB ? { empty: true } : {}",
+    find: 'f.sha === EMPTY_BLOB && (f.status === "added" || f.status === "removed") ? { empty: true } : {}',
     replace: "{}",
+  },
+  {
+    guard: "a file emptied past the forge's cut is not empty",
+    file: "src/sources/github.ts",
+    find: 'f.sha === EMPTY_BLOB && (f.status === "added" || f.status === "removed")',
+    replace: "f.sha === EMPTY_BLOB",
   },
   {
     guard: "an empty file in a clone's diff is marked empty",
@@ -3530,10 +3536,16 @@ const MUTANTS: Mutant[] = [
     replace: "ids?.[2]",
   },
   {
-    guard: "a modified empty file is known by its new blob",
+    guard: "an added empty file is known by its new blob",
     file: "src/sources/local.ts",
     find: 'status === "removed" ? 1 : 2',
-    replace: 'status === "added" ? 2 : 1',
+    replace: "1",
+  },
+  {
+    guard: "an emptied binary in a clone's diff is not empty",
+    file: "src/sources/local.ts",
+    find: '(status === "added" || status === "removed") && ids',
+    replace: "ids",
   },
   {
     guard: "a clone's range diff names whole blob ids",

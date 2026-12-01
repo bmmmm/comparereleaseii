@@ -184,7 +184,9 @@ function toDiffFile(f: GhFile): DiffFile {
     additions: f.additions,
     deletions: f.deletions,
     patch: f.patch,
-    ...(f.sha === EMPTY_BLOB ? { empty: true } : {}),
+    // Only a file with one side: an emptied file lost content, and past the
+    // forge's cut nothing says which.
+    ...(f.sha === EMPTY_BLOB && (f.status === "added" || f.status === "removed") ? { empty: true } : {}),
   };
 }
 

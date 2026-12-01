@@ -899,16 +899,20 @@ test("an empty file in a clone's diff is not an opaque change; a binary still is
   await writeFile(join(repo, "a.txt"), "first\n");
   await writeFile(join(repo, "gone"), "");
   await writeFile(join(repo, "payload"), "");
+  const elf = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1, 0, 2]);
+  await writeFile(join(repo, "zapped"), elf);
   await git("add", ".");
   await git("commit", "-q", "-m", "first commit");
   await git("tag", "v1");
   await mkdir(join(repo, "docs"));
   await mkdir(join(repo, "tools"));
-  const elf = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1, 0, 2]);
   await writeFile(join(repo, "docs", ".nojekyll"), "");
   await writeFile(join(repo, "tools", "helper"), elf);
   // Was empty, now a binary: the old blob is the empty one, the new is not.
   await writeFile(join(repo, "payload"), elf);
+  // Was a binary, now empty: the new blob is the empty one, but the old
+  // content is gone unseen.
+  await writeFile(join(repo, "zapped"), "");
   await writeFile(join(repo, "a.txt"), "second\n");
   await git("add", ".");
   await git("commit", "-q", "-m", "second commit");
@@ -923,6 +927,7 @@ test("an empty file in a clone's diff is not an opaque change; a binary still is
   const binaries = [
     ["payload", "no reviewable patch"],
     ["tools/helper", "no reviewable patch"],
+    ["zapped", "no reviewable patch"],
   ];
   const range = await loadLocalRange(repo, "v1", "v2");
   assert.deepEqual(opaque(range.files), binaries);

@@ -34,7 +34,10 @@ export interface DiffFile {
    * an opaque change; the mark only sends the release to the clone fallback.
    */
   patchOmitted?: boolean;
-  /** The forge names the file's content as git's empty blob: nothing to review. */
+  /**
+   * An added or removed file whose content is git's empty blob: nothing to
+   * review. Never set for a modified file — emptying one removed content.
+   */
   empty?: boolean;
 }
 

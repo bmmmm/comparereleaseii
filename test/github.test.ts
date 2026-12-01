@@ -372,7 +372,7 @@ test("loadGithubRelease: a budget cut sends the release to the clone; an empty f
   // id is derived, not typed: a mistyped literal on both sides once passed
   // this test while the real forge's empty files stayed flagged.
   const empty = createHash("sha1").update("blob 0\0").digest("hex");
-  const blob = (filename: string, sha: string) => ({ filename, sha, status: "added", additions: 0, deletions: 0, changes: 0 });
+  const blob = (filename: string, sha: string, status = "added") => ({ filename, sha, status, additions: 0, deletions: 0, changes: 0 });
   const patched = (filename: string, lines: number) => ({
     filename,
     sha: "1".repeat(40),
@@ -408,6 +408,12 @@ test("loadGithubRelease: a budget cut sends the release to the clone; an empty f
     join(dir, "one.json"),
     JSON.stringify(compare([patched("README.md", 200_000), blob("src/a.ts", "3".repeat(40))])),
   );
+  // Emptied, not empty: the new blob is the empty one, the content it lost
+  // is what the forge cut.
+  await writeFile(
+    join(dir, "emptied.json"),
+    JSON.stringify(compare([patched("README.md", 200_000), blob("src/auth.ts", empty, "modified")])),
+  );
   await writeFile(
     join(dir, "gh"),
     `#!/usr/bin/env bash
@@ -415,6 +421,7 @@ case "$2" in
   */compare/v1...v2) cat "${join(dir, "small.json")}" ;;
   */compare/v0...v2) cat "${join(dir, "cut.json")}" ;;
   */compare/v9...v2) cat "${join(dir, "one.json")}" ;;
+  */compare/v8...v2) cat "${join(dir, "emptied.json")}" ;;
   */releases/tags/*) echo '{"tag_name":"v2","name":"v2","body":"","prerelease":false,"draft":false}' ;;
   *) echo "unexpected $2" >&2; exit 1 ;;
 esac
@@ -449,6 +456,13 @@ esac
     assert.ok(
       one.warnings.some((w) => w.startsWith("Compare API: 1 file: patch omitted by the forge")),
       one.warnings.join("\n"),
+    );
+    const emptied = await loadGithubRelease({ repo: "o/r", tag: "v2", base: "v8" });
+    assert.equal(emptied.truncated, true, "a file emptied past the cut still sends the release to the clone");
+    assert.deepEqual(
+      emptied.files.map((f) => [f.path, opacityIssue(f)]).filter(([, o]) => o),
+      [["src/auth.ts", "no reviewable patch"]],
+      "should the fallback fail, the emptied file is still unreviewed",
     );
   } finally {
     process.env.PATH = previousPath;

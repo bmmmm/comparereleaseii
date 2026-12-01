@@ -60,9 +60,10 @@ export function parseUnifiedDiff(diff: string): DiffFile[] {
     else if (/^deleted file mode/m.test(chunk)) status = "removed";
     else if (/^rename from /m.test(chunk)) status = "renamed";
     // An empty file is 0/0 without a hunk, like a binary; only its blob id
-    // tells them apart — the side that exists, as the GitHub source reads it.
+    // tells them apart — on the one side an added or removed file has, as
+    // the GitHub source reads it. An emptied binary lost content: not empty.
     const ids = chunk.match(/^index ([0-9a-f]+)\.\.([0-9a-f]+)/m);
-    const empty = ids?.[status === "removed" ? 1 : 2] === EMPTY_BLOB;
+    const empty = (status === "added" || status === "removed") && ids?.[status === "removed" ? 1 : 2] === EMPTY_BLOB;
     // Count only inside the hunks: before the first @@ live the +++/--- file
     // headers, and a bare startsWith("+++") guard also ate added lines whose
     // content starts with "++" (`++i;` arrives as `+++i;`).
