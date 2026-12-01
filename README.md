@@ -235,11 +235,11 @@ Judged with `claude-cli/haiku`, `--no-cache`, measured serially; runs with a
 load warning or `judge-unavailable` are redrawn, a moving score is drawn three
 times and the majority published — or the spread, when there is none. Judged
 2026-08-16 (five draws per row), restic redrawn 2026-08-17 for scoring
-generation 7; every other row, and generation 8, re-verified bit-identical
-under `--judge off`. The five-draw flicker bands: headscale 96–100, restic 86
-(zero spread), vaultwarden 79–82 (draws 82, 79, 82, 80, 79), git-cliff 35–88 —
-one draw in six ruled a single claim contradicted, and one contradicted claim
-caps the score (issue #17). Per-generation re-measurements:
+generation 7; every other row, and generations 8 and 9, re-verified
+bit-identical under `--judge off`. The five-draw flicker bands: headscale
+96–100, restic 86 (zero spread), vaultwarden 79–82 (draws 82, 79, 82, 80, 79),
+git-cliff 35–88 — one draw in six ruled a single claim contradicted, and one
+contradicted claim caps the score (issue #17). Per-generation re-measurements:
 [CHANGELOG.md](CHANGELOG.md).
 
 A fabricated claim from the negative control, caught against the diff:

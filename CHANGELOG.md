@@ -4,6 +4,66 @@ All notable changes to comparereleaseii are documented here. The format follows 
 
 ## Unreleased
 
+### Changed
+
+- **A release whose compare GitHub cut short is scored on the real diff.**
+  GitHub's compare API sends patches in path order until about 1 MiB of
+  them went out and lists every later file as 0/0 without a patch, text or
+  not. Each such file filed an `opaque-change` critical ("no reviewable
+  patch"); now they send the release to the partial-clone fallback, and
+  only if the clone fails do they keep their flags, with a warning that
+  names the cut. This repository's v0.14.0 against v0.4.0, judge off:
+  opaque changes 86 → 0, overall 45 → 83 (ce7c554, 84524f9).
+- **Empty files are no longer opaque changes,** on the API and the clone
+  paths: git's empty blob id tells them from a binary (ce7c554, d6faed5).
+- **A Vitest/Jest snapshot counts as a test, not source.**
+  `__snapshots__/X.spec.ts.snap` filled the source row of the rollup, and
+  under `auth/` it was marked auth/crypto, so it could raise the critical
+  `undocumented-sensitive` flag (8cfd644).
+- These three are **scoring generation 9** (8cfd644, 12167d2). No weight
+  or threshold moved, only the input. Under `--judge off` the README's
+  four validation rows and the fabricated negative control give the same
+  `--json` report as 0.15.1 but for `scoringGeneration`; the judged rows
+  were not redrawn.
+- **A watch entry's `tagPattern` also scopes the base release and the
+  `--baseline` history.** A nightly published as a full release
+  (`v1.2.99-nightly.1`) no longer becomes `v1.3.0`'s base or enters its
+  baseline. With no earlier match the check runs as a first release and
+  the message names the pattern; a `null` pattern checks as before. One
+  limit is new: a GitHub or GitLab check reads the newest 100 releases, and
+  when those are 100 or more and the pattern admits none older than the
+  release, the check fails with a message naming the pattern rather than
+  fall back to a nightly. Backfill reads deeper (6b52fb1, 4f99324,
+  707896c).
+- **A small anchored commit reaches the judge whole.** When the linked
+  commit fits the evidence budget, headers counted, the judge sees all its
+  hunks instead of the six best-ranked; Zed v1.13.2's fix lost its
+  regression test to the cap. Unanchored claims and larger commits stay
+  capped at six, and the prompt says which of the two it holds (c7c67a6,
+  6b5c296).
+
+### Fixed
+
+- **A release's tag can no longer act as a git option.** On the clone
+  path, `git log`, `diff`, `describe` and `ls-tree` read a dash-shaped tag
+  as a revision (616db36, 58e8662).
+- **Your git config no longer empties or reroutes the release diff:**
+  `diff.noprefix`, `diff.srcPrefix`/`dstPrefix` and `diff.external` are
+  overridden on the clone path (1cf0a16, 2052122).
+- **Two repos no longer share one baseline cache.** `--local` keys it by
+  the resolved repo path and `--repo-url` by the URL, both hashed, so
+  `--local .` in two repos with the same tag names, or two long paths cut
+  to one file name, keep their own history (a6bca83, 957760b, ded6d1a).
+- **Pin order no longer depends on the host locale.** The bump join
+  answers from the first matching pin, and `LC_ALL=da_DK` sorted `aa` after
+  `z` (3d1b8b8).
+- **The judge prompts fence the subsystem name and the release's tags**
+  as untrusted input, like every other field the release writes (45165ff,
+  4849dc5). This changes every judge prompt once, so cached verdicts are
+  asked again.
+- **`--add-golden` keeps the release's file list** when the hunks outnumber
+  the files but still leave one out (c7c67a6).
+
 ## 0.15.1 — 2026-11-30
 
 ### Changed
