@@ -70,7 +70,8 @@ watch mode).
   suite, writes the original back — from the copy it read at the start. Editing
   a source file or running `pnpm test` during a mutation run therefore either
   loses the edit or fails a test against someone else's mutant. Let it finish
-  (about seven minutes).
+  (about two and a half hours at ~600 mutants; `pnpm mutate "<guard text>"`
+  runs only the guards whose text contains it).
 - **`pnpm sweep` owns `src/` the same way, for an hour or more.** The dial IS
   the literal in the source: a `pnpm test` during a sweep fails against the
   dial's current value, and `git add -A` commits it. Check `git diff src/`
