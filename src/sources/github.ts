@@ -441,10 +441,6 @@ export async function loadGithubRelease(opts: {
   }
 
   const commitCache = new Map<string, Promise<DiffFile[]>>();
-  // Callers fan out, so commits finish in any order. The warnings of those
-  // kept on a cut diff go in sha order: identical input must give an
-  // identical report.
-  const keptShort: Array<{ sha: string; text: string }> = [];
   const commitFiles = (sha: string): Promise<DiffFile[]> => {
     let p = commitCache.get(sha);
     if (!p) {
@@ -469,16 +465,9 @@ export async function loadGithubRelease(opts: {
           if (isRateLimited((err as Error).message)) throw err;
           reason = gitReason(err as Error);
         }
-        const text = `Commit ${sha.slice(0, 10)}: GitHub may have cut its diff short and the whole diff could not be used (${reason}) — scored on what the commit endpoint sent; use a local clone (--local) for full coverage.`;
-        // keptShort stays sorted, so its first later sha is the next warning.
-        const at = keptShort.findIndex((k) => k.sha > sha);
-        if (at === -1) {
-          keptShort.push({ sha, text });
-          warnings.push(text);
-        } else {
-          warnings.splice(warnings.indexOf(keptShort[at].text), 0, text);
-          keptShort.splice(at, 0, { sha, text });
-        }
+        warnings.push(
+          `Commit ${sha.slice(0, 10)}: GitHub may have cut its diff short and the whole diff could not be used (${reason}) — scored on what the commit endpoint sent; use a local clone (--local) for full coverage.`,
+        );
         return files;
       });
       // A transient failure must not poison the cache for the rest of the

@@ -2085,6 +2085,18 @@ const MUTANTS: Mutant[] = [
     replace: "(^|\\/)\\.env\\.[\\w.-]+$",
   },
   {
+    guard: "warnings raised during analysis read the same whichever order their requests finish in",
+    file: "src/check.ts",
+    find: "...data.warnings.slice(loadWarnings).sort()]",
+    replace: "...data.warnings.slice(loadWarnings)]",
+  },
+  {
+    guard: "the load's warnings keep their place ahead of the sorted ones",
+    file: "src/check.ts",
+    find: "[...data.warnings.slice(0, loadWarnings), ...data.warnings.slice(loadWarnings).sort()]",
+    replace: "[...data.warnings].sort()",
+  },
+  {
     guard: "component expansion stays one level deep — a child never expands its own pins",
     file: "src/check.ts",
     find: "expand: undefined,",
@@ -3551,32 +3563,14 @@ const MUTANTS: Mutant[] = [
   {
     guard: "a commit kept on the commit endpoint's cut diff says so",
     file: "src/sources/github.ts",
-    find: "          keptShort.push({ sha, text });\n          warnings.push(text);\n",
-    replace: "          keptShort.push({ sha, text });\n",
+    find: "        warnings.push(\n          `Commit ${sha.slice(0, 10)}: GitHub may have cut",
+    replace: "        String(\n          `Commit ${sha.slice(0, 10)}: GitHub may have cut",
   },
   {
     guard: "a kept cut diff's warning says why",
     file: "src/sources/github.ts",
     find: "          reason = gitReason(err as Error);",
     replace: "          reason = (err as Error).message.slice(0, 100);",
-  },
-  {
-    guard: "kept cut diffs are warned about in sha order, not in the order they finish",
-    file: "src/sources/github.ts",
-    find: "          warnings.splice(warnings.indexOf(keptShort[at].text), 0, text);\n",
-    replace: "          warnings.push(text);\n",
-  },
-  {
-    guard: "a kept cut diff with no later sha is warned about last",
-    file: "src/sources/github.ts",
-    find: "          keptShort.push({ sha, text });\n          warnings.push(text);\n",
-    replace: "          keptShort.push({ sha, text });\n          warnings.unshift(text);\n",
-  },
-  {
-    guard: "a kept cut diff's warning goes before the smallest later sha, not the first one kept",
-    file: "src/sources/github.ts",
-    find: "          keptShort.splice(at, 0, { sha, text });\n",
-    replace: "          keptShort.push({ sha, text });\n",
   },
   {
     guard: "a commit is fetched, and warned about, once per run",

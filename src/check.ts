@@ -312,6 +312,10 @@ export async function analyzeRelease(
   link: RepoLink | null,
   s: CheckSettings,
 ): Promise<Report> {
+  // What warns from here on (a commit diff, the baseline) runs fanned out and
+  // warns in the order requests finish; the report sorts those warnings, so
+  // identical input reads identically. The load's own keep their order.
+  const loadWarnings = data.warnings.length;
   const claims = parseClaims(data.notes);
   if (data.baseNotes) markCarriedOver(claims, data.baseNotes, data.baseRef);
   if (!claims.length) {
@@ -450,7 +454,7 @@ export async function analyzeRelease(
     uncovered,
     reverseChecked: s.reverse,
     metrics,
-    warnings: data.warnings,
+    warnings: [...data.warnings.slice(0, loadWarnings), ...data.warnings.slice(loadWarnings).sort()],
     truncated: data.truncated ?? false,
     engine: s.engine ? s.engine.name : "off (deterministic only)",
     scoringGeneration: SCORING_GENERATION,

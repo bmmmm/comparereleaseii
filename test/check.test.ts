@@ -65,6 +65,44 @@ test("a baseline failing wholesale surfaces as a report warning", async () => {
   assert.ok(warning.includes("gh api exploded"), `cause missing from: ${warning}`);
 });
 
+// Commit diffs and the baseline are fetched fanned out, so what they warn
+// arrives in the order requests finish; identical input must still read
+// identically.
+test("warnings raised during analysis are sorted; the load's keep their place", async () => {
+  const data = releaseData();
+  data.warnings.push("Zeta: a load warning stays first");
+  const commit = (sha: string) => ({ sha, subject: "Fix frobnicate (#1)", body: "", author: "a", prNumbers: [1] });
+  data.commits = [commit("a".repeat(40)), commit("b".repeat(40))];
+  // The earlier sha's diff fails last.
+  data.commitFiles = (sha) =>
+    new Promise((_, reject) => setTimeout(() => reject(new Error("no diff")), sha.startsWith("a") ? 40 : 1));
+  const report = await analyzeRelease(data, CONTEXT, null, {
+    judgeMode: "off",
+    engine: null,
+    escalateEngine: null,
+    concurrency: 2,
+    reverse: false,
+    baseline: 5,
+    history: {
+      cacheKey: "test:o/r",
+      slug: "o/r",
+      listReleases: async () => {
+        throw new Error("gh api exploded");
+      },
+      loadRange: async () => ({ commits: [], files: [] }),
+    },
+  });
+  assert.deepEqual(
+    report.warnings.map((w) => w.split(" (")[0]),
+    [
+      "Zeta: a load warning stays first",
+      "Baseline unavailable",
+      "Could not load the diff of aaaaaaaaaa",
+      "Could not load the diff of bbbbbbbbbb",
+    ],
+  );
+});
+
 // The compare API truncating is the one case where check data switches source
 // mid-load: diff and commits come from a clone while everything else stays
 // API-shaped. The rewrite must say so, drop the stale truncation warning, and

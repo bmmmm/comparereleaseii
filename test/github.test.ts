@@ -588,8 +588,6 @@ esac
     );
     assert.equal((await data.commitFiles("oversize")).length, 2);
     assert.equal((await data.commitFiles("image")).length, 2);
-    // Asked for in reverse sha order (refused, quoted, blank), so their
-    // warnings finish in the order a sort has to undo.
     const jsonOnly = async (sha: string) =>
       assert.deepEqual(
         (await data.commitFiles(sha)).map((f) => [f.path, f.additions, Boolean(f.patch)]),
@@ -610,10 +608,13 @@ esac
       "a rate limit is no answer, so it does not pass for the JSON's partial list",
     );
     // A cut diff can read as better documented, so keeping one says so and
-    // why — once per commit, and in sha order, not the order calls finish in.
+    // why, once per commit. The order is the report's to settle (check.ts).
     await data.commitFiles("refused");
     assert.deepEqual(
-      data.warnings.filter((w) => w.includes("could not be used")).map((w) => w.replace(/ — .*/, "")),
+      data.warnings
+        .filter((w) => w.includes("could not be used"))
+        .map((w) => w.replace(/ — .*/, ""))
+        .sort(),
       [
         "Commit blank: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
         "Commit quoted: GitHub may have cut its diff short and the whole diff could not be used (the diff does not name every file)",
@@ -629,14 +630,6 @@ esac
       diffRequests,
       ["cut", "page", "refused", "quoted", "blank", "limited"],
       "only a cut commit is fetched twice",
-    );
-    // The other way round: a later sha arriving after an earlier one goes last.
-    const again = await loadGithubRelease({ repo: "o/r", tag: "v2", base: "v1" });
-    for (const sha of ["quoted", "refused", "blank"]) await again.commitFiles(sha);
-    assert.deepEqual(
-      again.warnings.map((w) => w.split(":")[0]),
-      ["Commit blank", "Commit quoted", "Commit refused"],
-      again.warnings.join("\n"),
     );
   } finally {
     process.env.PATH = previousPath;
