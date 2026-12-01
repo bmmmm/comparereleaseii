@@ -38,7 +38,9 @@ All notable changes to comparereleaseii are documented here. The format follows 
   the report `truncated`; a rate limit on that request is waited out or
   fails like one on any other, rather than score what the endpoint cut.
   The diff abbreviates blob ids, so an empty file is known by the
-  endpoint's whole one (ffdb9fb, cf09fd5, 8bf640b, 3df08a7).
+  endpoint's whole one; a diff past the 64 MB this tool reads is named as
+  such, with no way out that meets the same cap (ffdb9fb, cf09fd5,
+  8bf640b, 3df08a7, 90504e2).
 - **A file whose path git quotes, or that holds ` b/`, stays in the
   diff.** git quotes a path with a non-ASCII byte, a tab, a quote or a
   backslash, and the diff parser skipped such a file; `p b/q.txt` was read
@@ -75,11 +77,6 @@ All notable changes to comparereleaseii are documented here. The format follows 
   failed to load and a baseline that failed wholesale warned in the order
   their requests finished; the report now sorts what the analysis warns,
   after the load's own warnings (c44c1d0).
-- **A commit diff past the 64 MB output cap gets no advice that hits the
-  same cap.** Its warning told the reader to narrow the range with
-  `--base` and to use a clone with `--local`; neither reads one commit's
-  diff past the cap. The warning now names the cap and offers neither
-  (90504e2).
 - **A release's tag can no longer act as a git option.** On the clone
   path, `git log`, `diff`, `describe` and `ls-tree` read a dash-shaped tag
   as a revision (616db36, 58e8662).
