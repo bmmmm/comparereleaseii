@@ -34,11 +34,21 @@ All notable changes to comparereleaseii are documented here. The format follows 
   618); judge off, anthropic-experimental/sandbox-runtime v0.0.63
   completeness 35 → 36. A diff that fails to load, or does not name every
   file the commit endpoint did, leaves the commit as the endpoint sent it,
-  with a warning in its report that names the commit and why; a rate
-  limit on that request is waited out or fails like one on any other,
-  rather than score what the endpoint cut (ffdb9fb, cf09fd5).
-- These four are **scoring generation 9** (8cfd644, 12167d2, ffdb9fb,
-  cf09fd5). No weight or threshold moved, only the input. Under
+  with a warning in its report that names the commit and why, and marks
+  the report `truncated`; a rate limit on that request is waited out or
+  fails like one on any other, rather than score what the endpoint cut.
+  The diff abbreviates blob ids, so an empty file is known by the
+  endpoint's whole one (ffdb9fb, cf09fd5, 8bf640b, 3df08a7).
+- **A file whose path git quotes, or that holds ` b/`, stays in the
+  diff.** git quotes a path with a non-ASCII byte, a tab, a quote or a
+  backslash, and the diff parser skipped such a file; `p b/q.txt` was read
+  as `q.txt`. On the clone path (`--local`, `--repo-url`, the partial-clone
+  fallback) and in a cut commit read whole, these files were missing from
+  everything the check reads off the diff. In pingdotgg/t3code's commit
+  43bf0babd4, six of the 570 files under one directory have `♫` in their
+  path (cf31101).
+- These five are **scoring generation 9** (8cfd644, 12167d2, ffdb9fb,
+  cf09fd5, cf31101). No weight or threshold moved, only the input. Under
   `--judge off` the README's four validation rows and the fabricated
   negative control give the same `--json` report as 0.15.1 but for
   `scoringGeneration`; the judged rows were not redrawn.
@@ -61,6 +71,15 @@ All notable changes to comparereleaseii are documented here. The format follows 
 
 ### Fixed
 
+- **Warnings come in the same order on every run.** A commit diff that
+  failed to load and a baseline that failed wholesale warned in the order
+  their requests finished; the report now sorts what the analysis warns,
+  after the load's own warnings (c44c1d0).
+- **A commit diff past the 64 MB output cap gets no advice that hits the
+  same cap.** Its warning told the reader to narrow the range with
+  `--base` and to use a clone with `--local`; neither reads one commit's
+  diff past the cap. The warning now names the cap and offers neither
+  (90504e2).
 - **A release's tag can no longer act as a git option.** On the clone
   path, `git log`, `diff`, `describe` and `ls-tree` read a dash-shaped tag
   as a revision (616db36, 58e8662).
