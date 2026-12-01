@@ -13,7 +13,7 @@ All notable changes to comparereleaseii are documented here. The format follows 
   patch"); now they send the release to the partial-clone fallback, and
   only if the clone fails do they keep their flags, with a warning that
   names the cut. This repository's v0.14.0 against v0.4.0, judge off:
-  opaque changes 86 → 0, overall 45 → 83 (ce7c554, 84524f9).
+  opaque changes 86 → 0, overall 45 → 83 (ce7c554, d6faed5, 84524f9).
 - **Empty files are no longer opaque changes,** on the API and the clone
   paths: git's empty blob id tells them from a binary (ce7c554, d6faed5).
 - **A Vitest/Jest snapshot counts as a test, not source.**
@@ -59,8 +59,7 @@ All notable changes to comparereleaseii are documented here. The format follows 
   `z` (3d1b8b8).
 - **The judge prompts fence the subsystem name and the release's tags**
   as untrusted input, like every other field the release writes (45165ff,
-  4849dc5). This changes every judge prompt once, so cached verdicts are
-  asked again.
+  4849dc5).
 - **`--add-golden` keeps the release's file list** when the hunks outnumber
   the files but still leave one out (c7c67a6).
 
