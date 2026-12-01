@@ -23,11 +23,25 @@ All notable changes to comparereleaseii are documented here. The format follows 
   `__snapshots__/X.spec.ts.snap` filled the source row of the rollup, and
   under `auth/` it was marked auth/crypto, so it could raise the critical
   `undocumented-sensitive` flag (8cfd644).
-- These three are **scoring generation 9** (8cfd644, 12167d2). No weight
-  or threshold moved, only the input. Under `--judge off` the README's
-  four validation rows and the fabricated negative control give the same
-  `--json` report as 0.15.1 but for `scoringGeneration`; the judged rows
-  were not redrawn.
+- **A commit GitHub cut short reaches the judge whole.** GitHub's commit
+  endpoint pages at 300 files, of which only the first page was read, and
+  after 0.8 to 1 million characters of patch it sends the later files
+  without their patch, some at 0/0: files past the 300th were missing
+  outright, and a claim whose change sorted late was judged without its
+  hunks. Such a commit is now fetched again as a diff, one request more.
+  On six releases with such commits the 12 cut commits regain their
+  patches (GyulyVGC/sniffnet d542feea26: 300 files, 164 patched → 631,
+  618); judge off, anthropic-experimental/sandbox-runtime v0.0.63
+  completeness 35 → 36. A diff that fails to load, or does not name every
+  file the commit endpoint did, leaves the commit as the endpoint sent it,
+  with a warning in its report that names the commit and why; a rate
+  limit on that request is waited out or fails like one on any other,
+  rather than score what the endpoint cut (ffdb9fb, cf09fd5).
+- These four are **scoring generation 9** (8cfd644, 12167d2, ffdb9fb,
+  cf09fd5). No weight or threshold moved, only the input. Under
+  `--judge off` the README's four validation rows and the fabricated
+  negative control give the same `--json` report as 0.15.1 but for
+  `scoringGeneration`; the judged rows were not redrawn.
 - **A watch entry's `tagPattern` also scopes the base release and the
   `--baseline` history.** A nightly published as a full release
   (`v1.2.99-nightly.1`) no longer becomes `v1.3.0`'s base or enters its
