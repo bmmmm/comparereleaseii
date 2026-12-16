@@ -1,0 +1,9 @@
+{
+  "verify": [
+    [
+      "node",
+      "--test",
+      "test/*.test.ts"
+    ]
+  ]
+}
