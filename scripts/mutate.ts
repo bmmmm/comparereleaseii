@@ -10,7 +10,7 @@ import { readFile, writeFile, readdir } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
-interface Mutant {
+export interface Mutant {
   /** What the guard protects — the sentence a survivor puts in doubt. */
   guard: string;
   file: string;
@@ -18,7 +18,7 @@ interface Mutant {
   replace: string;
 }
 
-const MUTANTS: Mutant[] = [
+export const MUTANTS: Mutant[] = [
   {
     guard: "a first-party pin with no repo keeps its pin variable as display name",
     file: "src/report.ts",
@@ -3706,10 +3706,6 @@ const MUTANTS: Mutant[] = [
   },
 ];
 
-// Same file set as `pnpm test` — a bare `--test test/` would also pick up
-// fixtures and fail on them.
-const testFiles = (await readdir("test")).filter((f) => f.endsWith(".test.ts")).map((f) => `test/${f}`);
-
 // A mutant is killed the moment ANY test goes red, so most runs do not need
 // the whole suite: try the mutated file's own test file first (a fraction of
 // a second against ~16s for the full set), and only a mutant that survives
@@ -3724,97 +3720,105 @@ const KILLER_HINTS: Record<string, string[]> = {
   "src/watch-index.ts": ["test/watch.test.ts", "test/watch-detail.test.ts"],
 };
 
-function candidatesFor(file: string): string[] {
-  const base = file.split("/").pop()!.replace(/\.ts$/, "");
-  const own = `test/${base}.test.ts`;
-  const picked = KILLER_HINTS[file] ?? [own];
-  return picked.filter((f) => mutatedFiles.includes(f));
-}
-
 // test/mutants.test.ts asserts that every `find` still stands in its file, so
 // it is red by construction while a mutant is applied — it must not count as a
 // kill (issue #39). Only the baseline run keeps it.
 const MUTANT_GATE = "test/mutants.test.ts";
-const mutatedFiles = testFiles.filter((f) => f !== MUTANT_GATE);
 
-function runSuite(files: string[] = mutatedFiles): boolean {
-  const res = spawnSync("node", ["--test", ...files], { encoding: "utf8" });
-  return res.status === 0;
-}
+async function main(): Promise<void> {
+  // Same file set as `pnpm test` — a bare `--test test/` would also pick up
+  // fixtures and fail on them.
+  const testFiles = (await readdir("test")).filter((f) => f.endsWith(".test.ts")).map((f) => `test/${f}`);
+  const mutatedFiles = testFiles.filter((f) => f !== MUTANT_GATE);
 
-const only = process.argv[2];
-const selected = only ? MUTANTS.filter((m) => m.guard.includes(only)) : MUTANTS;
-if (!selected.length) {
-  console.error(`No mutant matches "${only}" — guards:\n${MUTANTS.map((m) => `  ${m.guard}`).join("\n")}`);
-  process.exit(2);
-}
+  function candidatesFor(file: string): string[] {
+    const base = file.split("/").pop()!.replace(/\.ts$/, "");
+    const own = `test/${base}.test.ts`;
+    const picked = KILLER_HINTS[file] ?? [own];
+    return picked.filter((f) => mutatedFiles.includes(f));
+  }
 
-console.error("Checking the suite is green before mutating…");
-if (!runSuite(testFiles)) {
-  console.error("Baseline suite is red — fix the tests before measuring mutants.");
-  process.exit(1);
-}
+  function runSuite(files: string[] = mutatedFiles): boolean {
+    const res = spawnSync("node", ["--test", ...files], { encoding: "utf8" });
+    return res.status === 0;
+  }
 
-let killed = 0;
-let fullRuns = 0;
-const sweepStart = performance.now();
-const survivors: Mutant[] = [];
-// `finally` only covers thrown errors — a SIGINT/SIGTERM mid-mutant would
-// leave the mutated source on disk, where the next `git add -u` commits it
-// (which happened once: isFlagged lost its baseline branch on main). The
-// restore must also run on the way out of a signal. SIGKILL still wins;
-// after any hard-killed run, `git diff src/` before staging.
-let active: { file: string; source: string } | null = null;
-const restoreSync = (signal: NodeJS.Signals) => {
-  if (active) writeFileSync(active.file, active.source);
-  process.stderr.write(`\n${signal}: mutated source restored.\n`);
-  process.exit(130);
-};
-process.on("SIGINT", restoreSync);
-process.on("SIGTERM", restoreSync);
+  const only = process.argv[2];
+  const selected = only ? MUTANTS.filter((m) => m.guard.includes(only)) : MUTANTS;
+  if (!selected.length) {
+    console.error(`No mutant matches "${only}" — guards:\n${MUTANTS.map((m) => `  ${m.guard}`).join("\n")}`);
+    process.exit(2);
+  }
 
-for (const [i, m] of selected.entries()) {
-  const source = await readFile(m.file, "utf8");
-  const occurrences = source.split(m.find).length - 1;
-  if (occurrences !== 1) {
-    console.error(
-      `STALE ${m.file}: pattern for "${m.guard}" matches ${occurrences}× — update the mutant.`,
-    );
+  console.error("Checking the suite is green before mutating…");
+  if (!runSuite(testFiles)) {
+    console.error("Baseline suite is red — fix the tests before measuring mutants.");
     process.exit(1);
   }
-  process.stderr.write(`[${i + 1}/${selected.length}] ${m.guard} … `);
-  active = { file: m.file, source };
-  await writeFile(m.file, source.replace(m.find, m.replace));
-  try {
-    const t0 = performance.now();
-    const candidates = candidatesFor(m.file);
-    let green = candidates.length === 0 || runSuite(candidates);
-    let path = "own tests";
-    if (green) {
-      fullRuns++;
-      green = runSuite();
-      path = "full suite";
+
+  let killed = 0;
+  let fullRuns = 0;
+  const sweepStart = performance.now();
+  const survivors: Mutant[] = [];
+  // `finally` only covers thrown errors — a SIGINT/SIGTERM mid-mutant would
+  // leave the mutated source on disk, where the next `git add -u` commits it
+  // (which happened once: isFlagged lost its baseline branch on main). The
+  // restore must also run on the way out of a signal. SIGKILL still wins;
+  // after any hard-killed run, `git diff src/` before staging.
+  let active: { file: string; source: string } | null = null;
+  const restoreSync = (signal: NodeJS.Signals) => {
+    if (active) writeFileSync(active.file, active.source);
+    process.stderr.write(`\n${signal}: mutated source restored.\n`);
+    process.exit(130);
+  };
+  process.on("SIGINT", restoreSync);
+  process.on("SIGTERM", restoreSync);
+
+  for (const [i, m] of selected.entries()) {
+    const source = await readFile(m.file, "utf8");
+    const occurrences = source.split(m.find).length - 1;
+    if (occurrences !== 1) {
+      console.error(
+        `STALE ${m.file}: pattern for "${m.guard}" matches ${occurrences}× — update the mutant.`,
+      );
+      process.exit(1);
     }
-    const secs = ((performance.now() - t0) / 1000).toFixed(1);
-    if (green) {
-      survivors.push(m);
-      console.error(`SURVIVED — no test catches this (${secs}s)`);
-    } else {
-      killed++;
-      console.error(`killed via ${path} (${secs}s)`);
+    process.stderr.write(`[${i + 1}/${selected.length}] ${m.guard} … `);
+    active = { file: m.file, source };
+    await writeFile(m.file, source.replace(m.find, m.replace));
+    try {
+      const t0 = performance.now();
+      const candidates = candidatesFor(m.file);
+      let green = candidates.length === 0 || runSuite(candidates);
+      let path = "own tests";
+      if (green) {
+        fullRuns++;
+        green = runSuite();
+        path = "full suite";
+      }
+      const secs = ((performance.now() - t0) / 1000).toFixed(1);
+      if (green) {
+        survivors.push(m);
+        console.error(`SURVIVED — no test catches this (${secs}s)`);
+      } else {
+        killed++;
+        console.error(`killed via ${path} (${secs}s)`);
+      }
+    } finally {
+      await writeFile(m.file, source);
+      active = null;
     }
-  } finally {
-    await writeFile(m.file, source);
-    active = null;
+  }
+
+  const totalMin = ((performance.now() - sweepStart) / 60000).toFixed(1);
+  console.error(
+    `\n${killed}/${selected.length} mutants killed in ${totalMin} min (${fullRuns} needed the full suite).`,
+  );
+  if (survivors.length) {
+    console.error("Survivors (each needs a test):");
+    for (const m of survivors) console.error(`  - ${m.guard} (${m.file})`);
+    process.exit(1);
   }
 }
 
-const totalMin = ((performance.now() - sweepStart) / 60000).toFixed(1);
-console.error(
-  `\n${killed}/${selected.length} mutants killed in ${totalMin} min (${fullRuns} needed the full suite).`,
-);
-if (survivors.length) {
-  console.error("Survivors (each needs a test):");
-  for (const m of survivors) console.error(`  - ${m.guard} (${m.file})`);
-  process.exit(1);
-}
+if (import.meta.main) await main();
