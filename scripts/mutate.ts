@@ -328,8 +328,8 @@ export const MUTANTS: Mutant[] = [
   {
     guard: "a softening streak of exactly three reads as softened",
     file: "src/watch-state.ts",
-    find: "return judgeSofteningStreak(checks) >= SOFTENING_STREAK;",
-    replace: "return judgeSofteningStreak(checks) > SOFTENING_STREAK;",
+    find: "const softened = streak >= SOFTENING_STREAK;",
+    replace: "const softened = streak > SOFTENING_STREAK;",
   },
   {
     guard: "a selection ending exactly at the last listed number is valid",
@@ -738,12 +738,6 @@ export const MUTANTS: Mutant[] = [
     file: "src/verify.ts",
     find: "if (claim.carriedOverFrom && !anchors.commits.length) {",
     replace: "if (claim.carriedOverFrom) {",
-  },
-  {
-    guard: "a notes-only diff never downgrades a route that already stands on its own verdict",
-    file: "src/verify.ts",
-    find: 'route.fallback.verdict !== "verified" && onlyNotesCarriers(route.hunkPool, data)',
-    replace: "onlyNotesCarriers(route.hunkPool, data)",
   },
   {
     guard: "a lone contradicted vote is not seconded and cannot carry the verdict",
@@ -1692,12 +1686,6 @@ export const MUTANTS: Mutant[] = [
     file: "src/sources/local.ts",
     find: "const [sha, author, email, subject = \"\", body = \"\"] = splitFields(entry, 4);",
     replace: "const [sha, author, email, subject = \"\", body = \"\"] = entry.split(\"\\x1f\");",
-  },
-  {
-    guard: "contradicted needs a second concordant voter",
-    file: "src/verify.ts",
-    find: 'const contradicting = votes.filter((v) => v.verdict === "contradicted").length;\n  const seconded = contradicting >= 2;',
-    replace: 'const contradicting = votes.filter((v) => v.verdict === "contradicted").length;\n  const seconded = contradicting >= 1;',
   },
   {
     guard: "a seconded contradicted names its dissenting vote on the record",

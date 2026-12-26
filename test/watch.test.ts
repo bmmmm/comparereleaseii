@@ -25,7 +25,6 @@ import {
   pickBackfillReleases,
   isFlagged,
   hasDrifted,
-  hasSoftened,
   alertDecision,
   judgeSofteningStreak,
   releaseWebUrl,
@@ -700,16 +699,14 @@ test("three checks in a row judged without a judge is the finding, not the score
 
   // One outage is an outage; the third consecutive one is the alarm.
   assert.equal(judgeSofteningStreak([run(1), run(2, 4), run(3, 2)]), 2);
-  assert.equal(hasSoftened([run(1), run(2, 4), run(3, 2)]), false);
   assert.equal(judgeSofteningStreak([run(1), run(2, 4), run(3, 2), run(4, 1)]), 3);
-  assert.equal(hasSoftened([run(1), run(2, 4), run(3, 2), run(4, 1)]), true);
 
   // One answered check ends the streak — the judge came back.
-  assert.equal(hasSoftened([run(1, 3), run(2, 3), run(3, 3), run(4)]), false);
+  assert.equal(judgeSofteningStreak([run(1, 3), run(2, 3), run(3, 3), run(4)]), 0);
 
   // `judge: off` is a configured choice, not a silence: no judge was asked,
   // so nothing fell back and there is nothing to alarm about.
-  assert.equal(hasSoftened([run(1), run(2), run(3), run(4)]), false);
+  assert.equal(judgeSofteningStreak([run(1), run(2), run(3), run(4)]), 0);
 
   // Ordered by when each check RAN. A backfill of old releases interleaves
   // freshly-checked past tags into a release-ordered history; reading that

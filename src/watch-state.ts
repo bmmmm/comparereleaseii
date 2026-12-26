@@ -731,11 +731,6 @@ export function judgeSofteningStreak(
   return streak;
 }
 
-/** Has this repo been judged without a judge long enough to say so? */
-export function hasSoftened(checks: Array<{ checkedAt: string; unjudged?: number }>): boolean {
-  return judgeSofteningStreak(checks) >= SOFTENING_STREAK;
-}
-
 /** Below this many checks there is no trend to read, only noise. */
 const DRIFT_MIN_CHECKS = 6;
 /** The newest checks the drift detector reads — a fixed window, like the
