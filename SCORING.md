@@ -397,3 +397,205 @@ which is a real cost against a difference none of them can see.
 A record without a generation predates the marker. That is its own
 generation, not a wildcard: those numbers were produced by different rules
 too.
+
+### What each generation changed
+
+**1** — the first generation to carry a marker at all: everything up to and
+including the bump-claim coverage fix (a bump claim documents the commits
+that move the pin it names). A record without the field predates the
+marker; `GENERATION_UNRECORDED` is how the long view spells that.
+
+**2** — a `.woodpecker.*` pipeline file became `ci/build` instead of source
+(`CI_BUILD` only knew the directory spelling). That reaches
+`sensitiveCategory`, so a release that changes one without documenting it
+now takes the `undocumented-sensitive` warn: risk −10, overall −3 for input
+that did not change, judge off. Small, deterministic, and enough — a bucket
+boundary sits inside that distance.
+
+**3** — coverage's evidence-union route asks for every file of a commit rather
+than half of them (`computeCoverage`; the sweep is under "The three components"). This is the
+largest of the three by far: 27 of 111 corpus releases move their
+completeness and 5 reach 0, so a generation-2 completeness and a
+generation-3 completeness are not the same measurement of the same release.
+
+**4** — that route stops pooling. Every file of a commit must be cited by ONE
+claim's evidence rather than by the union over all of them
+(`computeCoverage` again, forge issue #8). Strictly stricter than
+generation 3 — each claim's evidence is a subset of the union — so a
+completeness can only fall across this boundary, never rise. It is also by
+far the smallest of the four: of the 65 corpus releases the mutation
+harness reports a control completeness for, two move (90 → 86, 99 → 98)
+and the median does not. Recorded anyway, because "small" is not "none"
+and the consumers reading this cannot tell the difference themselves.
+
+**5** — a matched term that names no symbol is worth 1 rather than 2
+(`termWeight`, forge issue #12). One identifier plus one ordinary word hit
+the `>= 5` bar exactly, and an ordinary word is what a release diff contains
+whatever the release did, so the bar settled claims nobody wrote. This is
+the largest generation since 3 and the one most likely to be misread as a
+project getting worse: 11 of 111 corpus releases move a control score, both
+medians move with them (correctness 50 → 47, completeness 51.5 → 48), and
+the largest single move is a release whose notes carry one `change` claim
+(78 → 27). Unlike generation 4 this is NOT strictly stricter in one
+direction only — a claim that loses the bar reaches the judge instead of
+settling itself, so with the judge on a score can also rise. A
+generation-4 score and a generation-5 score are not the same measurement.
+
+**6** — a claim that says something is GONE is no longer settled by a diff that
+carries its identifiers only on the lines it ADDS (`removalUnsupported` in
+`verify.ts`, forge issue #13). Overlap has no direction: the release that
+introduced `http_mp3_128_url` and the release that took it away put the same
+token in their changed lines, and the bar read both as evidence. By far the
+smallest generation recorded here — of 4,364 corpus claims 249 assert a
+removal and exactly ONE loses the bar to this, so one release of 111 moves a
+control score (`zed-industries/zed@v1.11.3`, correctness 52 → 51, its
+completeness 72 and overall 41 unmoved) and no median moves at all
+(correctness 47, completeness 48, overall 47 on both sides). Like generation
+5 and unlike generation 4 it is not strictly stricter in one direction: the
+demoted claim reaches the judge instead of settling itself, so with the judge
+on a score can also rise. Recorded for the reason generation 4 was — "small"
+is not "none", and the consumers reading a series cannot tell the difference
+themselves.
+
+**7** — coverage's breadth route re-asks an UNANCHORED claim of the commit's
+own diff, at a floor of one span-backed identifier (issue #18). An
+unanchored claim's evidence is matched against the whole release diff, so
+in a repo whose core files every commit touches it cites paths other
+commits changed — at two files the every-file bar was trivially met, and
+one ordinary word ("MoE") sitting in every file was "breadth". Corpus,
+judge off, full base: `omission` 69/70 → 70/70 — the last detection miss
+of any class — with 10 of 70 measurable releases losing 1–6 points of
+control completeness (the census behind the rule read 259 commits held by
+breadth alone, 239 of them at one or two files, almost all accidental).
+Medians: correctness 50 → 50, completeness 52 → 51. One validation row
+moves: restic completeness 43 → 41 under `--judge off`, and unlike
+generation 5 the judged column follows it — coverage is not a question the
+judge is asked, so there is no re-ask to absorb the move.
+
+**8** — a claim whose core title sits verbatim in a BODY line of its anchor
+commit is a generated entry. The merge-commit workflow puts "Merge pull
+request #N from …" in the subject and the PR title one line below — the
+same quotation the squash workflow carries as its subject, which has been
+`generated` since the class existed. Aimed from the anchored-weak census
+(scripts/anchored-weak-census.ts --bodies): 320 of the corpus's 1599
+anchored-weak claims are this shape, and they carried 202 of the class's
+206 second looks, 25 of its 26 split votes and ~19.8 % of the corpus's
+whole judge bill — paid to stay unsure about quotations the pipeline can
+prove (the judge answered 188 of them `no-evidence`). Corpus, judge off:
+detection unchanged on every class (omission 70/70), medians unchanged
+(correctness 50 · completeness 51 · overall 50), and 12 of 123 releases
+move UP (+3..+23 overall; correctness 50 → 100 where the notes are pure
+auto-PR lists) — all of them in the two merge-workflow repos, which until
+now scored worse than a squash-workflow repo for byte-identical notes.
+The validation table stands: all four rows and the fabricated negative
+control are bit-identical under --judge off.
+
+**9** — a Vitest/Jest snapshot (`__snapshots__/`, `X.spec.ts.snap`) is a test,
+not source. The generation-2 mechanism again: `TEST_FILE` reaches
+`sensitiveCategory`, so a snapshot under an `auth/` directory stops being
+auth/crypto. Executed under --judge off: a release whose only undocumented
+auth path is such a snapshot, at completeness 0.9, loses its critical
+`undocumented-sensitive` and goes 45 questionable → 98 solid. The corpus
+moves nothing: 10 of 124 reports carry a reclassified snapshot (5
+bitwarden/clients, where the auth one is always covered, and 5 opencloud
+web); re-run judge off, those 10 and two opencloud-web releases whose
+snapshots already sat under `tests/` keep scores, flags and results
+bit-identical. Only the category rollup and the file's sensitive marker
+change.
+
+In the same generation, risk stops scoring a diff the forge cut short, and
+empty files. GitHub's compare API sends patches in path order until about
+1 MiB of them went out and lists every later file as 0/0 without a patch;
+nothing noticed the cut, so each such file read as an `opaque-change`
+("no reviewable patch"), and so did an empty file, on every path. The cut
+now sets `truncated` (`markOmittedPatches` in `src/sources/github.ts`), so
+the existing partial-clone fallback scores the real diff; should the
+fallback fail, every marked file keeps its flag. An empty file is known by
+git's empty blob id: the API's `sha`, a clone's `index` line under
+`--full-index`. No weight or threshold moved; the input did. This
+repository's v0.14.0, judge off: against v0.4.0, opaque-change 86 → 0
+(risk 0 → 90, overall 45 → 83, questionable → minor gaps); against
+v0.5.0, 41 → 0 (the same scores). With the fallback made to fail, 85 of
+the 86 stay, the empty `docs/.nojekyll` is the one that goes, and a
+warning names the cut. All four validation rows and the fabricated
+negative control are byte-identical under --judge off. Not measured on the
+corpus.
+
+Also in generation 9, a commit diff the forge cut short is read whole.
+GitHub's commit endpoint pages at 300 files and stops sending patches
+once its diff budget is spent, zeroing some of the later files' counts;
+such a commit is now fetched again as a diff (`commitDiffShort` in
+`src/sources/github.ts`). The input moved, again. Judge off:
+anthropic-experimental/sandbox-runtime v0.0.63 completeness 35 → 36
+(overall 81 unchanged), its two cut commits regaining 1,296 and 553
+changed lines; nextcloud/desktop v33.0.6 keeps its scores. v0.0.65 and
+GyulyVGC/sniffnet v1.5.1 are byte-identical — their cut commits are
+merges the churn ratio knows by subject and skips, and the files they
+regain moved no claim's coverage — and so are the four validation rows
+and the negative control.
+
+## Coverage routes: measured and rejected
+
+The record behind two decisions in `computeCoverage` (`src/verify.ts`).
+
+### Re-deriving breadth per commit
+
+Kept as a list of per-claim sets rather than re-derived per commit. The
+obvious-looking alternative — re-run `lexicalMatch` against the commit's
+own diff, which would also stop a claim citing a path because some OTHER
+commit changed it that way — was implemented and measured on 2026-08-14,
+and it is worse: `evidence.files` for an ANCHORED claim is matched
+against that claim's own anchor pool, so re-deriving it per commit
+*removes* that binding and lets an anchored claim cover commits it never
+anchored to on identifier overlap alone. Corpus, judge off: omission
+63/65 → 63/66, `zed@v1.13.1` flips from detected to missed (its control
+completeness rises 66 → 74, the giveaway), and `nextcloud/desktop@v33.0.6`
+becomes a mutable release only to be missed as well. Reading the evidence
+each claim actually earned is the binding; re-deriving it is not.
+
+### Gating the pin route
+
+This route is deliberately blind to how much ELSE the commit does, and
+opencloud@v7.3.0 — a 29,027-line commit across 50 files, covered by a
+bump claim — was read as the price of that for three days. Two
+candidates tried to give the route eyes, both measured and rejected:
+
+```text
+pin churn >= 0.5 of commit churn        opencloud omission 8/9 → 9/9,
+(2026-08-06)                            median completeness 51 → 35,
+                                        and v7.1.0 falls 98 → 6
+pin name must appear in a changed       omission 8/9, completeness 51
+non-manifest path (2026-08-07)          — neither number moves
+this route disabled entirely            omission 9/9, completeness 35
+```
+
+v7.1.0 is the canary the file-type variant died on (96 → 1) and it dies
+under churn share the same way: a vendored dependency update moves
+go.mod and go.sum while the vendor tree carries the churn, so the most
+cleanly documented dependency work in the corpus reads as undocumented.
+The 16 points that candidate cost are exactly what switching the route
+off costs, which is what it was — a disguised off-switch, not a rule
+about bumps.
+
+There was nothing here to repair (measured 2026-08-09, from
+`mutate-notes --repo opencloud-eu/opencloud --json` plus per-route
+instrumentation of the mutant). v7.3.0 bumps `open-policy-agent/opa` in
+three commits — 1.15.2→1.17.1, 1.17.1→1.18.1 (that is 04a924f7),
+1.18.1→1.18.2 — and its notes carry one opa claim, for the last hop.
+This route covers all three from it, which is the paragraph above
+working as specified. What reported an omission was the harness: it
+removed the claims covering the commit by anchor and by the lexical bar,
+and the opa claim clears neither — it scores 4 against a bar of 5
+exactly because the version it names is not the one that commit moves —
+so the mutant still carried the note that documents the commit. The
+path candidate was aimed one claim to the side: this route covers
+04a924f7 from two bump claims, opa's and `rogpeppe/go-internal`'s (the
+commit moves that pin too), and the path rule severs only the second —
+go-internal has no tree in the commit while opa's is in 30 of its 50
+paths. But the mutation had already removed the go-internal claim, so in
+the mutant there was nothing left for the rule to sever. Hence "moves
+nothing". Repaired in the harness (`bumpCovers`,
+scripts/notes-mutations.ts), no scoring number touched. A candidate for
+this route needs a case where the notes do NOT name the dependency at
+all.
+ 

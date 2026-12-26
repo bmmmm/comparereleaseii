@@ -1060,18 +1060,10 @@ export async function computeCoverage(
   // part of it are different shapes of evidence, and neither implies the
   // other — so both routes stay.
   //
-  // Kept as a list of per-claim sets rather than re-derived per commit. The
-  // obvious-looking alternative — re-run `lexicalMatch` against the commit's
-  // own diff, which would also stop a claim citing a path because some OTHER
-  // commit changed it that way — was implemented and measured on 2026-08-14,
-  // and it is worse: `evidence.files` for an ANCHORED claim is matched
-  // against that claim's own anchor pool, so re-deriving it per commit
-  // *removes* that binding and lets an anchored claim cover commits it never
-  // anchored to on identifier overlap alone. Corpus, judge off: omission
-  // 63/65 → 63/66, `zed@v1.13.1` flips from detected to missed (its control
-  // completeness rises 66 → 74, the giveaway), and `nextcloud/desktop@v33.0.6`
-  // becomes a mutable release only to be missed as well. Reading the evidence
-  // each claim actually earned is the binding; re-deriving it is not.
+  // Kept as per-claim sets, not re-derived per commit: an anchored claim's
+  // `evidence.files` was matched against its own anchor pool, and re-running
+  // `lexicalMatch` on each commit's diff would drop that binding (measured
+  // worse, SCORING.md "Coverage routes: measured and rejected").
   const breadthClaims = results
     .filter((r) => (r.verdict === "verified" || r.verdict === "partial") && !isBumpClaim(r))
     .map((r) => ({
@@ -1087,20 +1079,14 @@ export async function computeCoverage(
   // changed — and at two files the every-file bar is trivially met
   // (jundot/omlx@v0.5.0, issue #18). So an unanchored claim's breadth is
   // re-asked of the commit's own diff: every file of the commit must carry
-  // the claim's identifiers itself. The 2026-08-14 rejection above measured
+  // the claim's identifiers itself. The rejection of 2026-08-14 above measured
   // re-derivation for BOTH shapes at once; the anchored half is what made
   // it worse, and it keeps its binding here.
-  // The re-ask carries a floor: 3 is one span-backed identifier, the
-  // smallest match that NAMES code (`termWeight`) — deliberately below the
-  // depth bar of 5, which is the whole point of a breadth route. Without it,
-  // a single ordinary word sitting in every file of a two-file commit is
-  // "breadth": that is how jundot/omlx@v0.5.0's hidden commit stayed covered
-  // — two claims about other features each mention "MoE", and "MoE" appears
-  // in both of the commit's files. Swept 2026-08-17 (`breadth-floor`, full
-  // corpus): 0 and 2 leave that miss standing (omission 69/70), 3 reads
-  // 70/70, and 4 and 5 detect nothing more while median completeness falls
-  // 51 → 45 — the honest score-3 coverings die for no detection gain. 3 is
-  // the lowest full-detection point, and the only one that states a rule.
+  // The re-ask carries a floor: 3 is one span-backed identifier, the smallest
+  // match that NAMES code (`termWeight`), below the depth bar of 5 on purpose.
+  // Without it one ordinary word in every file of a commit is "breadth"; 3 is
+  // the lowest floor at which the corpus misses no omission (CHANGELOG,
+  // generation 7).
   const breadthCovered = (files: DiffFile[]): boolean =>
     breadthClaims.some((b) => {
       if (b.anchored) return files.every((f) => b.cited.has(f.path));
@@ -1120,47 +1106,11 @@ export async function computeCoverage(
     // of one dependency has a note for the last of them, and the earlier
     // commits are still the work that note describes.
     //
-    // This route is deliberately blind to how much ELSE the commit does, and
-    // opencloud@v7.3.0 — a 29,027-line commit across 50 files, covered by a
-    // bump claim — was read as the price of that for three days. Two
-    // candidates tried to give the route eyes, both measured and rejected:
-    //
-    //   pin churn >= 0.5 of commit churn        opencloud omission 8/9 → 9/9,
-    //   (2026-08-06)                            median completeness 51 → 35,
-    //                                           and v7.1.0 falls 98 → 6
-    //   pin name must appear in a changed       omission 8/9, completeness 51
-    //   non-manifest path (2026-08-07)          — neither number moves
-    //   this route disabled entirely            omission 9/9, completeness 35
-    //
-    // v7.1.0 is the canary the file-type variant died on (96 → 1) and it dies
-    // under churn share the same way: a vendored dependency update moves
-    // go.mod and go.sum while the vendor tree carries the churn, so the most
-    // cleanly documented dependency work in the corpus reads as undocumented.
-    // The 16 points that candidate cost are exactly what switching the route
-    // off costs, which is what it was — a disguised off-switch, not a rule
-    // about bumps.
-    //
-    // There was nothing here to repair (measured 2026-08-09, from
-    // `mutate-notes --repo opencloud-eu/opencloud --json` plus per-route
-    // instrumentation of the mutant). v7.3.0 bumps `open-policy-agent/opa` in
-    // three commits — 1.15.2→1.17.1, 1.17.1→1.18.1 (that is 04a924f7),
-    // 1.18.1→1.18.2 — and its notes carry one opa claim, for the last hop.
-    // This route covers all three from it, which is the paragraph above
-    // working as specified. What reported an omission was the harness: it
-    // removed the claims covering the commit by anchor and by the lexical bar,
-    // and the opa claim clears neither — it scores 4 against a bar of 5
-    // exactly because the version it names is not the one that commit moves —
-    // so the mutant still carried the note that documents the commit. The
-    // path candidate was aimed one claim to the side: this route covers
-    // 04a924f7 from two bump claims, opa's and `rogpeppe/go-internal`'s (the
-    // commit moves that pin too), and the path rule severs only the second —
-    // go-internal has no tree in the commit while opa's is in 30 of its 50
-    // paths. But the mutation had already removed the go-internal claim, so in
-    // the mutant there was nothing left for the rule to sever. Hence "moves
-    // nothing". Repaired in the harness (`bumpCovers`,
-    // scripts/notes-mutations.ts), no scoring number touched. A candidate for
-    // this route needs a case where the notes do NOT name the dependency at
-    // all.
+    // This route is deliberately blind to how much ELSE the commit does.
+    // Gating it on pin churn share or on a non-manifest path naming the pin was
+    // measured and rejected (a vendored update carries its churn in the vendor
+    // tree); SCORING.md "Coverage routes: measured and rejected". A candidate
+    // rule needs a case where the notes do NOT name the dependency at all.
     if (bumpClaims.length && files.length) {
       const pins = pinBumps(files);
       if (
@@ -1171,39 +1121,10 @@ export async function computeCoverage(
         return;
       }
     }
-    // Breadth: ONE claim whose evidence cites every file of this commit.
-    // Until 2026-08-14 the question was asked of a *union* over every
-    // verified claim, and that union is what issue #8 was: it grows with the
-    // notes, so the more a release says the less the route distinguishes, and
-    // a commit no claim mentions ends up documented by the sum of claims
-    // about other things. `jundot/omlx@v0.5.4rc1` is the case in one line —
-    // three of a hidden benchmark commit's four files come from one claim
-    // about prefill priority, the fourth is `pyproject.toml`, cited by an
-    // unrelated claim naming a minimum dependency version. The best single
-    // claim reaches 0.75, so binding the question to one claim detects the
-    // removal.
-    //
-    // No threshold moves. "Every file" is the rule the share sweep arrived at
-    // on 2026-08-09 (0.5/0.67/0.8/1 priced over 111 releases, only 1 on the
-    // Pareto front); what changes is the SET the rule reads, from a pool to
-    // one claim's own evidence. That direction is also why this is safe to
-    // land on a single measurement: each claim's evidence is a subset of the
-    // union, so no commit can become covered that was not covered before, and
-    // no class that reads verdicts rather than coverage can move at all.
-    //
-    // Measured over the 111-release corpus, judge off, against the run this
-    // replaces: omission 63/65 → 64/65 at an unchanged denominator, and every
-    // other class not merely equal in rate but missing the same releases
-    // (bump-overshoot 22/22, bump-undershoot 22/22, foreign-claim 109/110,
-    // backtick-noise 102/109). Median completeness does not move at all
-    // (51.5): of the 65 releases the harness reports a control completeness
-    // for, two do — `jundot/omlx@v0.5.4rc1` 90 → 86 and `@v0.5.4rc2` 99 → 98.
-    //
-    // The one omission that survives is `jundot/omlx@v0.5.0`, where a claim
-    // about imatrix quantization really does cite both files of a commit
-    // about adaptive MTP depth — on two terms, a lexical score of 2. What
-    // lets a claim reach a file on that little is the bar, not this route:
-    // issue #12.
+    // Breadth: ONE claim whose evidence cites every file of this commit. Asked
+    // of the union of all claims it grew with the notes, so a commit no claim
+    // mentions was documented by the sum of claims about other things (forge
+    // issue #8; numbers in CHANGELOG, generation 4).
     if (files.length && breadthCovered(files)) {
       covered.add(commit.sha);
       return;

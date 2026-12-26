@@ -8,8 +8,8 @@
 // Any repair candidate (a floor on the commit's file count, a proportionality
 // bar against the citing claim's evidence size) must be aimed from the
 // distribution of what the route holds in HONEST notes, not from the one
-// pathological case — the five rejected candidates in `computeCoverage`'s
-// comments all came from a comment instead of a measurement, and all missed.
+// pathological case — the five rejected candidates for `computeCoverage`
+// all came from a comment instead of a measurement, and all missed.
 //
 // So this walks every corpus release control-side (real notes, judge off),
 // re-evaluates the four coverage routes per commit the way

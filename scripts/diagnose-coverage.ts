@@ -7,7 +7,7 @@
 // the commit anyway — the anchor, the pin join, the breadth route, or the
 // substance bar — and answering it by reading the code is how three repairs
 // got proposed for a route that turned out not to be the one at fault (see
-// the rejected candidates in `computeCoverage`'s own comments).
+// the rejected candidates in SCORING.md, "Coverage routes").
 //
 // So this rebuilds the mutant the harness built, then evaluates all four
 // routes against the hidden commit by hand and prints which one fired. It has
