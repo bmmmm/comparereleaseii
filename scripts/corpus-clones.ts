@@ -23,17 +23,20 @@
 // Run it before trusting a number out of `mutate-notes`, and after every
 // corpus refresh: a watch home that gained a repository gains an unmeasurable
 // release with it.
+import { parseArgs } from "node:util";
 import { cloneDirFor } from "../src/paths.ts";
 import { ensureClone } from "../src/sources/local.ts";
 import { run } from "../src/util.ts";
 import { loadReports } from "./corpus-load.ts";
 import type { Report } from "../src/types.ts";
 
-const args = process.argv.slice(2);
-const root = args.find((a) => !a.startsWith("--")) ?? "tmp/corpus";
-const dry = args.includes("--dry-run");
-const skipArg = args[args.indexOf("--skip") + 1];
-const skip = new Set(args.includes("--skip") && skipArg ? skipArg.split(",") : []);
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { "dry-run": { type: "boolean" }, skip: { type: "string" } },
+});
+const root = positionals[0] ?? "tmp/corpus";
+const dry = values["dry-run"] ?? false;
+const skip = new Set(values.skip?.split(",") ?? []);
 
 const { reports } = await loadReports(root, { needsBase: true });
 

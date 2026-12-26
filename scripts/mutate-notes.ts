@@ -66,6 +66,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { parseArgs } from "node:util";
 import { analyzeRelease, type CheckSettings } from "../src/check.ts";
 import { cacheDir, cloneDirFor } from "../src/paths.ts";
 import { loadLocalRange, localRepoContext } from "../src/sources/local.ts";
@@ -91,20 +92,34 @@ import {
 } from "./notes-mutations.ts";
 import { resolveEngines, type JudgeEngine } from "../src/judge.ts";
 
-const args = process.argv.slice(2);
-const asJson = args.includes("--json");
-const flag = (name: string): string | undefined => {
-  const i = args.indexOf(`--${name}`);
-  return i === -1 ? undefined : args[i + 1];
-};
-const onlyRepo = flag("repo");
-const limit = Number(flag("cases") ?? "12");
+// parseArgs, not a hand-rolled scan: every option that takes a value has to be
+// declared, or its value is read as the reports directory.
+const { values: flags, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    json: { type: "boolean" },
+    generate: { type: "boolean" },
+    freeze: { type: "boolean" },
+    "no-cache": { type: "boolean" },
+    "no-resume": { type: "boolean" },
+    repo: { type: "string" },
+    cases: { type: "string" },
+    "max-commits": { type: "string" },
+    parallel: { type: "string" },
+    engine: { type: "string" },
+    model: { type: "string" },
+    "openai-url": { type: "string" },
+  },
+});
+const asJson = flags.json ?? false;
+const onlyRepo = flags.repo;
+const limit = Number(flags.cases ?? "12");
 // Coverage reads every commit's own diff, and each release is analysed five
 // times, so a 3,000-commit range costs more wall clock than the rest of a
 // watch home together. The bound is named in the output rather than applied
 // quietly: a release skipped for size is not a release that passed.
-const maxCommits = Number(flag("max-commits") ?? "1200");
-const reportsDir = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--repo" && args[args.indexOf(a) - 1] !== "--cases");
+const maxCommits = Number(flags["max-commits"] ?? "1200");
+const reportsDir = positionals[0];
 
 /**
  * The other half of a resume key: everything about this build that decides an
@@ -174,7 +189,7 @@ const FROZEN_CLASSES: MutationClass[] = MUTATION_CLASSES.filter(
  * anything reading the sentence. That is the deterministic floor's known
  * limit, not a finding.
  */
-const generate = args.includes("--generate");
+const generate = flags.generate ?? false;
 
 interface Case {
   repoLabel: string;
@@ -197,11 +212,11 @@ let judgedSettings: CheckSettings = settings;
 if (generate) {
   const resolved = await resolveEngines({
     judgeMode: "auto",
-    engine: (flag("engine") ?? "claude-cli") as "claude-cli" | "api" | "openai" | "off",
-    model: flag("model"),
-    openaiUrl: flag("openai-url"),
+    engine: (flags.engine ?? "claude-cli") as "claude-cli" | "api" | "openai" | "off",
+    model: flags.model,
+    openaiUrl: flags["openai-url"],
     escalate: "off",
-    cache: !args.includes("--no-cache"),
+    cache: !flags["no-cache"],
   });
   engine = resolved.engine;
   if (!engine) {
@@ -297,7 +312,7 @@ interface ReleaseOutcome {
  * time is up to two dozen git processes; the default is deliberately below the
  * core count rather than at it.
  */
-const releasesAtOnce = Number(flag("parallel") ?? "4");
+const releasesAtOnce = Number(flags.parallel ?? "4");
 
 /**
  * Finished releases, kept so an interrupted run resumes instead of restarting.
@@ -312,7 +327,7 @@ const releasesAtOnce = Number(flag("parallel") ?? "4");
  * generated class is excluded because a model writes its input, so its result
  * is not a function of the code and the corpus alone.
  */
-const resumeEnabled = !args.includes("--no-resume") && !generate;
+const resumeEnabled = !flags["no-resume"] && !generate;
 const fingerprint = await buildFingerprint();
 // Next to the clone cache, not in the checkout's tmp/: this is derived data
 // that costs 12 minutes to rebuild, and a worktree removed after an afternoon's
@@ -713,7 +728,7 @@ const summary = MUTATION_CLASSES.map((mutation) => {
 // the pin join cannot quietly move a detection rate without someone deciding
 // that it should move.
 const REFERENCE = "test/eval/reference-detection.json";
-if (args.includes("--freeze")) {
+if (flags.freeze) {
   const frozen = {
     date: new Date().toISOString().slice(0, 10),
     releases: analysed,

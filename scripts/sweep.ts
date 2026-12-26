@@ -36,6 +36,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { parseArgs } from "node:util";
 import { loadGoldenCases } from "../src/calibrate.ts";
 import { parseClaims } from "../src/claims.ts";
 import { pinBumps } from "../src/pins.ts";
@@ -109,12 +110,21 @@ export const DIALS: Dial[] = [
   },
 ];
 
-const args = process.argv.slice(2);
-const flag = (name: string): string | undefined => {
-  const i = args.indexOf(`--${name}`);
-  return i === -1 ? undefined : args[i + 1];
-};
-const asJson = args.includes("--json");
+/** The command line. Declared options only, so a flag's value is never taken
+ * for the reports directory. */
+export function parseSweepArgs(argv: string[]) {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      json: { type: "boolean" },
+      dial: { type: "string" },
+      values: { type: "string" },
+      cases: { type: "string" },
+    },
+  });
+  return { ...values, reportsDir: positionals[0] };
+}
 
 // ---------------------------------------------------------------------------
 // Child mode: the golden-set half of the measurement, in a fresh process so it
@@ -322,7 +332,9 @@ async function main(): Promise<number> {
   process.on("SIGINT", restoreSync);
   process.on("SIGTERM", restoreSync);
 
-  const dialName = flag("dial");
+  const opts = parseSweepArgs(process.argv.slice(2));
+  const asJson = opts.json ?? false;
+  const dialName = opts.dial;
   const selected = dialName ? DIALS.filter((d) => d.name === dialName) : DIALS;
   if (!selected.length) {
     console.error(
@@ -330,19 +342,19 @@ async function main(): Promise<number> {
     );
     return 2;
   }
-  const override = flag("values");
+  const override = opts.values;
   if (override && selected.length !== 1) {
     console.error("--values needs exactly one --dial; a value list means nothing across dials.");
     return 2;
   }
-  const reportsDir = args.find((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
+  const { reportsDir } = opts;
   if (!reportsDir) {
     console.error(
       "Point this at a watch home's reports directory: pnpm sweep ~/release-watch/reports [--dial <name>] [--values a,b,c]",
     );
     return 2;
   }
-  const cases = flag("cases") ?? "12";
+  const cases = opts.cases ?? "12";
 
 const results: Array<{ dial: Dial; points: Point[] }> = [];
 
@@ -403,7 +415,7 @@ for (const dial of selected) {
   }
   results.push({ dial, points });
 }
-  return render(results);
+  return render(results, asJson);
 }
 
 /**
@@ -432,7 +444,7 @@ export function paretoFront(points: Point[]): Point[] {
 
 const pct = (n: number) => `${(n * 100).toFixed(1)} %`;
 
-function render(results: Array<{ dial: Dial; points: Point[] }>): number {
+function render(results: Array<{ dial: Dial; points: Point[] }>, asJson: boolean): number {
 if (asJson) {
   console.log(
     JSON.stringify(
