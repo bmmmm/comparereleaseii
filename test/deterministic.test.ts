@@ -10,11 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { loadGoldenCases } from "../src/calibrate.ts";
-import { parseClaims } from "../src/claims.ts";
-import { pinBumps } from "../src/pins.ts";
-import { resolveBumpClaims } from "../src/reconcile.ts";
-import { verifyClaims } from "../src/verify.ts";
-import type { ReleaseData } from "../src/types.ts";
+import { ladderResults } from "../scripts/golden-ladder.ts";
 
 const PINNED = "test/eval/golden-deterministic.json";
 
@@ -22,43 +18,8 @@ test("the --judge off ladder answers are pinned over the golden set", async () =
   const cases = await loadGoldenCases();
   const verdicts: Record<string, string> = {};
   for (const gc of cases) {
-    const notes = `## ${gc.section}\n\n- ${gc.claim}\n`;
-    const claims = parseClaims(notes);
-    assert.equal(claims.length, 1, `${gc.name}: expected exactly one claim from its note line`);
-    const data: ReleaseData = {
-      repoLabel: "eval/fixture",
-      baseRef: "v1.0.0",
-      headRef: "v1.1.0",
-      notes,
-      commits: [],
-      files: gc.hunks.map((h) => ({
-        path: h.path,
-        status: "modified",
-        additions: 1,
-        deletions: 0,
-        patch: h.hunk,
-      })),
-      commitFiles: async () => [],
-      warnings: [],
-    };
-    // Same wiring as analyzeRelease: the pin join is part of the ladder, so
-    // the pin has to measure it. Building it here rather than passing an
-    // empty map is what keeps this file honest about what --judge off does.
-    const pins = pinBumps(data.files, { repoLabel: data.repoLabel });
-    const bumps = new Map(
-      resolveBumpClaims(claims, pins)
-        .filter((b) => b.observed)
-        .map((b) => [claims[b.claim].id, b]),
-    );
-    const results = await verifyClaims(data, claims, {
-      judgeMode: "off",
-      engine: null,
-      escalateEngine: null,
-      concurrency: 4,
-      maxHunks: 6,
-      maxEvidenceChars: 20000,
-      bumps,
-    });
+    const { claims, results } = await ladderResults(gc);
+    assert.equal(claims, 1, `${gc.name}: expected exactly one claim from its note line`);
     assert.equal(results.length, 1, `${gc.name}: one claim in, one result out`);
     verdicts[gc.name] = results[0].verdict;
   }

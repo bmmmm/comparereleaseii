@@ -8,7 +8,7 @@ function point(over: Partial<Point> & { value: string }): Point {
   return {
     detection: { applicable: 10, detected: 10, rate: 1 },
     perClass: {},
-    golden: { cases: 39, agree: 20, rubberStamps: 0, wouldJudge: 30 },
+    golden: { cases: 39, agree: 20, rubberStamps: 0 },
     corpus: { claims: 100, wouldJudge: 40 },
     scores: { correctness: 60, completeness: 90, overall: 70 },
     ...over,
@@ -52,7 +52,7 @@ test("the front keeps what nothing dominates, and drops what something does", ()
   const worse = point({
     value: "b",
     detection: { applicable: 10, detected: 5, rate: 0.5 },
-    golden: { cases: 39, agree: 15, rubberStamps: 1, wouldJudge: 30 },
+    golden: { cases: 39, agree: 15, rubberStamps: 1 },
     corpus: { claims: 100, wouldJudge: 60 },
   });
   assert.deepEqual(
@@ -75,7 +75,7 @@ test("the front keeps what nothing dominates, and drops what something does", ()
   // by waving one fabrication through must not read as an improvement.
   const stamped = point({
     value: "d",
-    golden: { cases: 39, agree: 22, rubberStamps: 1, wouldJudge: 30 },
+    golden: { cases: 39, agree: 22, rubberStamps: 1 },
   });
   assert.deepEqual(
     paretoFront([best, stamped]).map((p) => p.value).sort(),

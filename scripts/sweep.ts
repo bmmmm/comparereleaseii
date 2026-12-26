@@ -38,11 +38,7 @@ import { writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { loadGoldenCases } from "../src/calibrate.ts";
-import { parseClaims } from "../src/claims.ts";
-import { pinBumps } from "../src/pins.ts";
-import { resolveBumpClaims } from "../src/reconcile.ts";
-import { verifyClaims } from "../src/verify.ts";
-import type { ClaimResult, ReleaseData } from "../src/types.ts";
+import { ladderResults } from "./golden-ladder.ts";
 
 /** One site the dial's number lives at. All sites move together — they are
  * one decision written down more than once. */
@@ -141,16 +137,6 @@ interface GoldenMeasurement {
    * wave through before a model ever sees it.
    */
   rubberStamps: number;
-  /** Cases left for a judge — the golden set's own share of the cost axis. */
-  wouldJudge: number;
-}
-
-function wouldReachJudge(r: ClaimResult): boolean {
-  return (
-    r.verdict !== "skipped" &&
-    r.verdict !== "verified" &&
-    !r.evidence.methods.includes("pin-anchor")
-  );
 }
 
 /** The same wiring `test/deterministic.test.ts` pins, measured instead of pinned. */
@@ -158,47 +144,13 @@ async function measureGolden(): Promise<GoldenMeasurement> {
   const cases = await loadGoldenCases();
   let agree = 0;
   let rubberStamps = 0;
-  let wouldJudge = 0;
   for (const gc of cases) {
-    const notes = `## ${gc.section}\n\n- ${gc.claim}\n`;
-    const claims = parseClaims(notes);
-    if (claims.length !== 1) continue;
-    const data: ReleaseData = {
-      repoLabel: "eval/fixture",
-      baseRef: "v1.0.0",
-      headRef: "v1.1.0",
-      notes,
-      commits: [],
-      files: gc.hunks.map((h) => ({
-        path: h.path,
-        status: "modified",
-        additions: 1,
-        deletions: 0,
-        patch: h.hunk,
-      })),
-      commitFiles: async () => [],
-      warnings: [],
-    };
-    const pins = pinBumps(data.files, { repoLabel: data.repoLabel });
-    const bumps = new Map(
-      resolveBumpClaims(claims, pins)
-        .filter((b) => b.observed)
-        .map((b) => [claims[b.claim].id, b]),
-    );
-    const [res] = await verifyClaims(data, claims, {
-      judgeMode: "off",
-      engine: null,
-      escalateEngine: null,
-      concurrency: 4,
-      maxHunks: 6,
-      maxEvidenceChars: 20000,
-      bumps,
-    });
+    const [res] = (await ladderResults(gc)).results;
+    if (!res) continue;
     if (gc.expected.includes(res.verdict)) agree++;
     if (res.verdict === "verified" && !gc.expected.includes("verified")) rubberStamps++;
-    if (wouldReachJudge(res)) wouldJudge++;
   }
-  return { cases: cases.length, agree, rubberStamps, wouldJudge };
+  return { cases: cases.length, agree, rubberStamps };
 }
 
 // This is what `measureGoldenChild` below spawns: a fresh process that reads
@@ -402,7 +354,7 @@ for (const dial of selected) {
         value,
         detection: { applicable: 0, detected: 0, rate: 0 },
         perClass: {},
-        golden: { cases: 0, agree: 0, rubberStamps: 0, wouldJudge: 0 },
+        golden: { cases: 0, agree: 0, rubberStamps: 0 },
         corpus: { claims: 0, wouldJudge: 0 },
         scores: { correctness: null, completeness: null, overall: null },
         failed: (err as Error).message.slice(0, 200),
