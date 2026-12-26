@@ -1994,11 +1994,14 @@ test("a rule that matched nothing still carries an empty ruleHits — not an abs
   assert.equal(c.scoreLevel, 90, "three past checks — the level now compares");
 });
 
-for (const scenario of ["rule", "score", "config notify", "cli notify", "quiet"] as const) {
-  test(`watch warns about missing notify once per run: ${scenario}`, async (t) => {
-    const dir = await tempDir(t, "crii-watch-notify-");
-    await writeFile(join(dir, "gh"), `#!/usr/bin/env node
-const releases = [3, 2, 1].map(n => ({
+/**
+ * A fake `gh` for one repo with releases v1..v<count>, newest first, and empty
+ * notes. `files` is the source of the array every compare range answers with;
+ * it may read `endpoint`.
+ */
+async function releasesGh(dir: string, count: number, files = "[]"): Promise<void> {
+  await writeFile(join(dir, "gh"), `#!/usr/bin/env node
+const releases = Array.from({ length: ${count} }, (_, i) => ${count} - i).map(n => ({
   tag_name: "v" + n, name: "v" + n, body: "- Thanks to all contributors", draft: false, prerelease: false,
   published_at: "2026-07-0" + n + "T00:00:00Z"
 }));
@@ -2008,11 +2011,7 @@ if (endpoint.includes("/releases/tags/")) {
 } else if (endpoint.includes("/releases?")) {
   console.log(JSON.stringify(releases));
 } else if (endpoint.includes("/compare/")) {
-  console.log(JSON.stringify({ total_commits: 0, commits: [], files: [
-    // A different file per release keeps the rule hit new — a repeat would not flag.
-    { filename: endpoint.endsWith("v3") ? "src/auth/session.ts" : "src/auth/token.ts",
-      status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\\n-old\\n+new" }
-  ] }));
+  console.log(JSON.stringify({ total_commits: 0, commits: [], files: ${files} }));
 } else if (endpoint.endsWith("/languages")) {
   console.log('{"TypeScript":100}');
 } else {
@@ -2020,6 +2019,16 @@ if (endpoint.includes("/releases/tags/")) {
   process.exitCode = 1;
 }
 `, { mode: 0o755 });
+}
+
+for (const scenario of ["rule", "score", "config notify", "cli notify", "quiet"] as const) {
+  test(`watch warns about missing notify once per run: ${scenario}`, async (t) => {
+    const dir = await tempDir(t, "crii-watch-notify-");
+    await releasesGh(dir, 3, `[
+      // A different file per release keeps the rule hit new — a repeat would not flag.
+      { filename: endpoint.endsWith("v3") ? "src/auth/session.ts" : "src/auth/token.ts",
+        status: "modified", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\\n-old\\n+new" }
+    ]`);
     const stateFile = join(dir, "state.json");
     await writeFile(stateFile, JSON.stringify({ version: 1, repos: {
       "o/r": { lastPublishedAt: "2026-07-01T00:00:00Z", lastTag: "v1", history: [] }
@@ -2202,25 +2211,7 @@ async function loggedRun(
   mode: "watch" | "backfill",
 ): Promise<string[]> {
   const dir = await tempDir(t, "crii-watch-clock-");
-  await writeFile(join(dir, "gh"), `#!/usr/bin/env node
-const releases = [3, 2, 1].map(n => ({
-  tag_name: "v" + n, name: "v" + n, body: "- Thanks to all contributors", draft: false, prerelease: false,
-  published_at: "2026-07-0" + n + "T00:00:00Z"
-}));
-const endpoint = process.argv[3];
-if (endpoint.includes("/releases/tags/")) {
-  console.log(JSON.stringify(releases.find(r => endpoint.endsWith(r.tag_name))));
-} else if (endpoint.includes("/releases?")) {
-  console.log(JSON.stringify(releases));
-} else if (endpoint.includes("/compare/")) {
-  console.log(JSON.stringify({ total_commits: 0, commits: [], files: [] }));
-} else if (endpoint.endsWith("/languages")) {
-  console.log('{"TypeScript":100}');
-} else {
-  console.error("unexpected endpoint: " + endpoint);
-  process.exitCode = 1;
-}
-`, { mode: 0o755 });
+  await releasesGh(dir, 3);
   const stateFile = join(dir, "state.json");
   await writeFile(stateFile, JSON.stringify({ version: 1, repos: mode === "watch"
     ? { "o/r": { lastPublishedAt: "2026-07-02T00:00:00Z", lastTag: "v2", history: [] } } : {} }));
@@ -2433,25 +2424,7 @@ async function fakeGhRun(
   },
 ): Promise<{ errors: string[]; dir: string; ec: number }> {
   const dir = await tempDir(t, "crii-watch-edge-");
-  await writeFile(join(dir, "gh"), `#!/usr/bin/env node
-const releases = Array.from({ length: ${opts.count} }, (_, i) => ${opts.count} - i).map(n => ({
-  tag_name: "v" + n, name: "v" + n, body: "- Thanks to all contributors", draft: false, prerelease: false,
-  published_at: "2026-07-0" + n + "T00:00:00Z"
-}));
-const endpoint = process.argv[3];
-if (endpoint.includes("/releases/tags/")) {
-  console.log(JSON.stringify(releases.find(r => endpoint.endsWith(r.tag_name))));
-} else if (endpoint.includes("/releases?")) {
-  console.log(JSON.stringify(releases));
-} else if (endpoint.includes("/compare/")) {
-  console.log(JSON.stringify({ total_commits: 0, commits: [], files: [] }));
-} else if (endpoint.endsWith("/languages")) {
-  console.log('{"TypeScript":100}');
-} else {
-  console.error("unexpected endpoint: " + endpoint);
-  process.exitCode = 1;
-}
-`, { mode: 0o755 });
+  await releasesGh(dir, opts.count);
   const stateFile = join(dir, "state.json");
   // v1 is already seen (a first-ever release has no base to compare with),
   // so v2 and up are "new".
