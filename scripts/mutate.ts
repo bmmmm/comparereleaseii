@@ -3809,4 +3809,6 @@ async function main(): Promise<void> {
   }
 }
 
+// Undefined before Node 24.2: without this the run would end green with nothing done.
+if (import.meta.main === undefined) throw new Error("scripts/mutate.ts needs Node 24.2 or newer");
 if (import.meta.main) await main();

@@ -413,7 +413,7 @@ that did not change, judge off. Small, deterministic, and enough — a bucket
 boundary sits inside that distance.
 
 **3** — coverage's evidence-union route asks for every file of a commit rather
-than half of them (`computeCoverage`; the sweep is under "The three components"). This is the
+than half of them (`computeCoverage`; the sweep is under "Verdicts per claim"). This is the
 largest of the three by far: 27 of 111 corpus releases move their
 completeness and 5 reach 0, so a generation-2 completeness and a
 generation-3 completeness are not the same measurement of the same release.
