@@ -69,25 +69,22 @@ import { join } from "node:path";
 import { analyzeRelease, type CheckSettings } from "../src/check.ts";
 import { cacheDir, cloneDirFor } from "../src/paths.ts";
 import { loadLocalRange, localRepoContext } from "../src/sources/local.ts";
-import { lexicalMatch, tokenize } from "../src/match.ts";
-import { mergeCommitShas } from "../src/verify.ts";
-import { pinBumps } from "../src/pins.ts";
+import { tokenize } from "../src/match.ts";
 import { pooled, run } from "../src/util.ts";
-import type { Claim, ClaimResult, DiffFile, Report, Verdict } from "../src/types.ts";
+import type { Claim, ClaimResult, Report } from "../src/types.ts";
 import { median } from "./corpus-aggregate.ts";
 import { loadReports } from "./corpus-load.ts";
 import { writeStdoutSync } from "./stdout.ts";
 import {
-  anchorsTo,
   buildInversionPrompt,
-  bumpCovers,
   fabricatedClaim,
   foreignDonor,
+  JUDGE_OFF,
   noiseTokens,
   OVERSHOOT_VERSION,
   parseInversion,
+  pickHiddenCommit,
   renderNotes,
-  rendersAnyClaim,
   restateBumpTarget,
   resumeKey,
   UNDERSHOOT_VERSION,
@@ -190,32 +187,10 @@ interface Case {
   detail: string;
 }
 
-/** Churn of a commit, merges excluded — the same rule completeness applies. */
-async function commitChurn(
-  files: (sha: string) => Promise<DiffFile[]>,
-  sha: string,
-): Promise<number> {
-  try {
-    const list = await files(sha);
-    return list.reduce((n, f) => n + f.additions + f.deletions, 0);
-  } catch {
-    return 0;
-  }
-}
-
 // The four deterministic classes run judge-free, always — that is what makes
 // their rates reproducible without a key. The generated class needs an engine,
 // and only its own analysis gets one.
-const settings: CheckSettings = {
-  judgeMode: "off",
-  engine: null,
-  escalateEngine: null,
-  concurrency: 4,
-  reverse: true,
-  baseline: 0,
-  history: null,
-  findings: false,
-};
+const settings = JUDGE_OFF;
 
 let engine: JudgeEngine | null = null;
 let judgedSettings: CheckSettings = settings;
@@ -461,50 +436,7 @@ async function analyseOne(report: Report): Promise<ReleaseOutcome> {
   // it is claim-independent, so "the claims covering via it" is every claim
   // in the release.
   {
-    const uncovered = new Set((control.uncovered ?? []).map((u) => u.commit.sha));
-    // The pin join is granted per verdict, so the mutation needs the control
-    // run's own. Its results are re-parsed from the rendered notes rather than
-    // being these claim objects, and `renderNotes` writes the text verbatim,
-    // so the text is the join; where one text occurs twice the covering
-    // verdict wins, because that is the one that would have covered.
-    const controlVerdict = new Map<string, Verdict>();
-    for (const r of control.results) {
-      const covers = r.verdict === "verified" || r.verdict === "partial";
-      if (covers || !controlVerdict.has(r.claim.text)) controlVerdict.set(r.claim.text, r.verdict);
-    }
-    // A merge commit carries its first-parent diff (the biggest churn in a
-    // PR-merged repo) but coverage never lists one as uncovered, so hiding
-    // its claims could only read as a miss. Hide what coverage can see.
-    const merges = mergeCommitShas(range.commits);
-    const ranked = (
-      await Promise.all(
-        range.commits
-          .filter((c) => !uncovered.has(c.sha) && !merges.has(c.sha))
-          .map(async (c) => ({ c, churn: await commitChurn(range.commitFiles, c.sha) })),
-      )
-    ).sort((a, b) => b.churn - a.churn);
-    let hidden: { churn: number; sha: string; covering: Claim[] } | null = null;
-    for (const { c, churn } of ranked.slice(0, 8)) {
-      const files = await range.commitFiles(c.sha).catch(() => [] as DiffFile[]);
-      const pins = pinBumps(files);
-      const covering = claims.filter(
-        (cl) =>
-          anchorsTo(cl, c.sha, c.prNumbers) ||
-          lexicalMatch(cl, files).score >= 5 ||
-          bumpCovers(cl, controlVerdict.get(cl.text), pins),
-      );
-      // A zero-churn commit hides nothing, and a release already at
-      // completeness 0 has no room to lose any — neither is a detector
-      // failure, and counting them as one would flatter the harness in the
-      // other direction.
-      //
-      // Whether a mutant remains is asked of the RENDERED notes — see
-      // `rendersAnyClaim`, which is where the reason lives.
-      if (churn > 0 && covering.length && rendersAnyClaim(claims.filter((cl) => !covering.includes(cl)))) {
-        hidden = { churn, sha: c.sha, covering };
-        break;
-      }
-    }
+    const hidden = await pickHiddenCommit(range, claims, control);
     if (!hidden || !control.metrics.scores.completeness) {
       add(
         "omission",

@@ -85,7 +85,7 @@ test("the omission mutation strips every claim-specific coverage route", async (
   // caught, which is the one direction this harness must never move in.
   // `jundot/omlx@v0.5.0` was that case, a miss on purpose until the detector
   // closed it on 2026-08-17.
-  const source = await readFile(join(ROOT, "scripts/mutate-notes.ts"), "utf8");
+  const source = await readFile(join(ROOT, "scripts/notes-mutations.ts"), "utf8");
   const filter = source.slice(
     source.indexOf("const covering = claims.filter("),
     source.indexOf("// A zero-churn commit hides nothing"),

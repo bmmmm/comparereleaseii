@@ -75,7 +75,7 @@ export const DIALS: Dial[] = [
       // missed for a reason that has nothing to do with the bar.
       { file: "src/verify.ts", pattern: "lex.score >= %" },
       { file: "src/verify.ts", pattern: "lexicalMatch(claim, files).score >= %" },
-      { file: "scripts/mutate-notes.ts", pattern: "lexicalMatch(cl, files).score >= %" },
+      { file: "scripts/notes-mutations.ts", pattern: "lexicalMatch(cl, files).score >= %" },
     ],
   },
   // `file-majority` lived here until 2026-08-14 and is deliberately not

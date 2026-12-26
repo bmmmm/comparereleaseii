@@ -11,9 +11,11 @@
 import { createHash } from "node:crypto";
 import { parseClaims } from "../src/claims.ts";
 import { extractJsonObject, untrustedBlock } from "../src/judge.ts";
-import { tokenize } from "../src/match.ts";
-import { sameName } from "../src/pins.ts";
-import type { Claim, ClaimResult, DiffFile, PinBump, Report, Verdict } from "../src/types.ts";
+import { lexicalMatch, tokenize } from "../src/match.ts";
+import { pinBumps, sameName } from "../src/pins.ts";
+import { mergeCommitShas } from "../src/verify.ts";
+import type { CheckSettings } from "../src/check.ts";
+import type { Claim, ClaimResult, Commit, DiffFile, PinBump, Report, Verdict } from "../src/types.ts";
 
 /**
  * Release notes rebuilt from parsed claims. Section headings and bullet syntax
@@ -120,6 +122,87 @@ export function bumpCovers(claim: Claim, verdict: Verdict | undefined, pins: Pin
   if (claim.bump === undefined || claim.kind !== "change") return false;
   if (verdict !== "verified" && verdict !== "partial") return false;
   return pins.some((p) => sameName(claim.bump!.name, p.name));
+}
+
+/** The judge-free run every deterministic mutation class is measured on. */
+export const JUDGE_OFF: CheckSettings = {
+  judgeMode: "off",
+  engine: null,
+  escalateEngine: null,
+  concurrency: 4,
+  reverse: true,
+  baseline: 0,
+  history: null,
+  findings: false,
+};
+
+/** Lines a commit changed; 0 when its diff cannot be read. */
+async function commitChurn(
+  files: (sha: string) => Promise<DiffFile[]>,
+  sha: string,
+): Promise<number> {
+  try {
+    const list = await files(sha);
+    return list.reduce((n, f) => n + f.additions + f.deletions, 0);
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Which commit the omission mutation hides, and which claims it has to remove
+ * to hide it: the highest-churn covered commit, of the top eight, whose
+ * covering claims can go without leaving empty notes. `diagnose-coverage`
+ * asks the same question, so it asks it here.
+ */
+export async function pickHiddenCommit(
+  range: { commits: Commit[]; commitFiles: (sha: string) => Promise<DiffFile[]> },
+  claims: Claim[],
+  control: Report,
+): Promise<{ churn: number; sha: string; covering: Claim[] } | null> {
+  const uncovered = new Set((control.uncovered ?? []).map((u) => u.commit.sha));
+  // The pin join is granted per verdict, so the mutation needs the control
+  // run's own. Its results are re-parsed from the rendered notes rather than
+  // being these claim objects, and `renderNotes` writes the text verbatim,
+  // so the text is the join; where one text occurs twice the covering
+  // verdict wins, because that is the one that would have covered.
+  const controlVerdict = new Map<string, Verdict>();
+  for (const r of control.results) {
+    const covers = r.verdict === "verified" || r.verdict === "partial";
+    if (covers || !controlVerdict.has(r.claim.text)) controlVerdict.set(r.claim.text, r.verdict);
+  }
+  // A merge commit carries its first-parent diff (the biggest churn in a
+  // PR-merged repo) but coverage never lists one as uncovered, so hiding
+  // its claims could only read as a miss. Hide what coverage can see.
+  const merges = mergeCommitShas(range.commits);
+  const ranked = (
+    await Promise.all(
+      range.commits
+        .filter((c) => !uncovered.has(c.sha) && !merges.has(c.sha))
+        .map(async (c) => ({ c, churn: await commitChurn(range.commitFiles, c.sha) })),
+    )
+  ).sort((a, b) => b.churn - a.churn);
+  for (const { c, churn } of ranked.slice(0, 8)) {
+    const files = await range.commitFiles(c.sha).catch(() => [] as DiffFile[]);
+    const pins = pinBumps(files);
+    const covering = claims.filter(
+      (cl) =>
+        anchorsTo(cl, c.sha, c.prNumbers) ||
+        lexicalMatch(cl, files).score >= 5 ||
+        bumpCovers(cl, controlVerdict.get(cl.text), pins),
+    );
+    // A zero-churn commit hides nothing, and a release already at
+    // completeness 0 has no room to lose any — neither is a detector
+    // failure, and counting them as one would flatter the harness in the
+    // other direction.
+    //
+    // Whether a mutant remains is asked of the RENDERED notes — see
+    // `rendersAnyClaim`, which is where the reason lives.
+    if (churn > 0 && covering.length && rendersAnyClaim(claims.filter((cl) => !covering.includes(cl)))) {
+      return { churn, sha: c.sha, covering };
+    }
+  }
+  return null;
 }
 
 /**

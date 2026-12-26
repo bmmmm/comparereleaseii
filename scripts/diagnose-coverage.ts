@@ -23,39 +23,20 @@
 //
 // Reads the corpus from tmp/corpus and the diffs from the clone cache; judge
 // off throughout, so it needs no key and no network.
-import { analyzeRelease, type CheckSettings } from "../src/check.ts";
+import { analyzeRelease } from "../src/check.ts";
 import { cloneDirFor } from "../src/paths.ts";
 import { loadLocalRange, localRepoContext } from "../src/sources/local.ts";
 import { anchorMatch, lexicalMatch } from "../src/match.ts";
 import { pinBumps, sameName } from "../src/pins.ts";
-import { anchorsTo, bumpCovers, renderNotes, rendersAnyClaim } from "./notes-mutations.ts";
+import { JUDGE_OFF, pickHiddenCommit, renderNotes } from "./notes-mutations.ts";
 import { loadReports } from "./corpus-load.ts";
-import type { Claim, ClaimResult, DiffFile, Verdict } from "../src/types.ts";
+import type { ClaimResult, DiffFile } from "../src/types.ts";
 
 const TARGETS = process.argv.slice(2);
 
 const reports = (await loadReports("tmp/corpus", { needsBase: true })).reports.filter((r) =>
   TARGETS.includes(`${r.repoLabel}@${r.headRef}`),
 );
-
-const settings: CheckSettings = {
-  judgeMode: "off",
-  engine: null,
-  escalateEngine: null,
-  concurrency: 4,
-  reverse: true,
-  baseline: 0,
-  history: null,
-  findings: false,
-};
-
-async function commitChurn(files: (sha: string) => Promise<DiffFile[]>, sha: string): Promise<number> {
-  try {
-    return (await files(sha)).reduce((n, f) => n + f.additions + f.deletions, 0);
-  } catch {
-    return 0;
-  }
-}
 
 for (const report of reports) {
   const clone = await cloneDirFor(report.linkBase ?? `https://github.com/${report.repoLabel}`);
@@ -65,38 +46,10 @@ for (const report of reports) {
   const claims = report.results.map((r) => r.claim);
   const base = { repoLabel: report.repoLabel, baseRef: report.baseRef, headRef: report.headRef, ...range };
   const analyse = (notes: string) =>
-    analyzeRelease({ ...base, notes, warnings: [] }, context, null, settings);
+    analyzeRelease({ ...base, notes, warnings: [] }, context, null, JUDGE_OFF);
 
   const control = await analyse(renderNotes(claims));
-  const uncovered = new Set((control.uncovered ?? []).map((u) => u.commit.sha));
-  const controlVerdict = new Map<string, Verdict>();
-  for (const r of control.results) {
-    const covers = r.verdict === "verified" || r.verdict === "partial";
-    if (covers || !controlVerdict.has(r.claim.text)) controlVerdict.set(r.claim.text, r.verdict);
-  }
-  const ranked = (
-    await Promise.all(
-      range.commits
-        .filter((c) => !uncovered.has(c.sha))
-        .map(async (c) => ({ c, churn: await commitChurn(range.commitFiles, c.sha) })),
-    )
-  ).sort((a, b) => b.churn - a.churn);
-
-  let hidden: { churn: number; sha: string; covering: Claim[] } | null = null;
-  for (const { c, churn } of ranked.slice(0, 8)) {
-    const files = await range.commitFiles(c.sha).catch(() => [] as DiffFile[]);
-    const pins = pinBumps(files);
-    const covering = claims.filter(
-      (cl) =>
-        anchorsTo(cl, c.sha, c.prNumbers) ||
-        lexicalMatch(cl, files).score >= 5 ||
-        bumpCovers(cl, controlVerdict.get(cl.text), pins),
-    );
-    if (churn > 0 && covering.length && rendersAnyClaim(claims.filter((cl) => !covering.includes(cl)))) {
-      hidden = { churn, sha: c.sha, covering };
-      break;
-    }
-  }
+  const hidden = await pickHiddenCommit(range, claims, control);
   if (!hidden) {
     console.log(`${report.repoLabel}@${report.headRef}: no mutable commit`);
     continue;
