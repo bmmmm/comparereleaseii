@@ -306,6 +306,9 @@ export interface RepoState {
   skipped?: SkippedRelease[];
 }
 
+/** A repo the watcher has not seen yet. */
+export const emptyRepoState = (): RepoState => ({ lastPublishedAt: null, lastTag: null, history: [] });
+
 /** A release that was seen but never checked: every attempt failed, and the
  * state advanced past it so newer releases could get their turn. */
 export interface SkippedRelease {

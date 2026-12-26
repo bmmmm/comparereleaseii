@@ -27,7 +27,7 @@ import {
 } from "./check.ts";
 import { githubHistory } from "./history.ts";
 import { unjudgedClaims } from "./metrics.ts";
-import { toMarkdown, exitCode } from "./report.ts";
+import { toMarkdown, exitCode, countVerdicts } from "./report.ts";
 import { toHtml } from "./html.ts";
 import { reportDirOf, reportNavFor, toRepoDetailHtml } from "./watch-detail.ts";
 import { safeSegment } from "./paths.ts";
@@ -61,6 +61,7 @@ import {
   type CheckedRelease,
   type ReleaseInfo,
   type RepoState,
+  emptyRepoState,
   type WatchConfig,
   type WatchRepoConfig,
   type WatchRule,
@@ -583,12 +584,8 @@ export async function checkAndRecord(args: {
     runs: [...repoState.history, { checkedAt, unjudged }],
     ruleHits,
   });
-  const verdicts = {
-    verified: report.results.filter((r) => r.verdict === "verified").length,
-    partial: report.results.filter((r) => r.verdict === "partial").length,
-    noEvidence: report.results.filter((r) => r.verdict === "no-evidence").length,
-    contradicted: report.results.filter((r) => r.verdict === "contradicted").length,
-  };
+  const { verified, partial, contradicted, "no-evidence": noEvidence } = countVerdicts(report.results);
+  const verdicts = { verified, partial, noEvidence, contradicted };
   const releaseUrl = releaseWebUrl(link, rel.tag);
   // The ledger update precedes the CheckedRelease so "new" means "new
   // to everything this watcher has seen", not "new to this run".
@@ -812,11 +809,7 @@ async function watchLocked(config: WatchConfig, opts: RunWatchOptions): Promise<
   for (const entry of config.repos) {
     const rc: WatchRepoConfig = { ...config.defaults, ...entry };
     const key = entryKey(rc);
-    const repoState: RepoState = state.repos[key] ?? {
-      lastPublishedAt: null,
-      lastTag: null,
-      history: [],
-    };
+    const repoState: RepoState = state.repos[key] ?? emptyRepoState();
     let releases: ReleaseInfo[];
     let forge: ForgeListing | null;
     try {
@@ -1165,7 +1158,7 @@ async function planBackfill(
     const key = entryKey(rc);
     try {
       const listing = await listReleasesDeep(rc, scope(rc));
-      const repoState = state.repos[key] ?? { lastPublishedAt: null, lastTag: null, history: [] };
+      const repoState = state.repos[key] ?? emptyRepoState();
       // The same contradiction the watch poll refuses: an empty deep listing
       // for a repo whose state has seen releases would plan zero checks and
       // read as "already covered" — count it as the load failure it is.
@@ -1268,11 +1261,7 @@ async function backfillLocked(config: WatchConfig, opts: BackfillOptions): Promi
   let gaveUp = 0;
   for (const { rc, key, plan, gh, forge } of plans) {
     if (!plan.length) continue;
-    const repoState: RepoState = state.repos[key] ?? {
-      lastPublishedAt: null,
-      lastTag: null,
-      history: [],
-    };
+    const repoState: RepoState = state.repos[key] ?? emptyRepoState();
     state.repos[key] = repoState;
     let target: ForgeTarget | undefined;
     try {

@@ -14,7 +14,8 @@ import {
 } from "./sources/local.ts";
 import { fetchForgeReleases, parseRepoUrl, type ForgeListing } from "./sources/forge.ts";
 import { parseClaims, markCarriedOver } from "./claims.ts";
-import { anchorMatch } from "./match.ts";
+import { anchorMatch, commitForSha } from "./match.ts";
+import { countVerdicts } from "./report.ts";
 import { pooled } from "./util.ts";
 import { verifyClaims, computeCoverage } from "./verify.ts";
 import { suggestNotes } from "./suggest.ts";
@@ -43,7 +44,6 @@ import type {
   ReleaseData,
   Report,
   RepoContext,
-  Verdict,
 } from "./types.ts";
 
 export interface CheckSettings {
@@ -516,8 +516,7 @@ async function resolveBumps(
     const resolvePr = data.resolvePr;
     const found = await pooled([...prs], concurrency, (n) => resolvePr(n).catch(() => null));
     for (const sha of found) {
-      const commit =
-        sha && data.commits.find((c) => sha.startsWith(c.sha) || c.sha.startsWith(sha));
+      const commit = commitForSha(data.commits, sha);
       if (commit) shas.add(commit.sha);
     }
   }
@@ -614,18 +613,10 @@ async function checkComponent(pin: PinBump, s: CheckSettings): Promise<Component
   };
   try {
     const child = await analyzeRelease(data, context, null, childSettings);
-    const claims: Record<Verdict, number> = {
-      verified: 0,
-      partial: 0,
-      "no-evidence": 0,
-      contradicted: 0,
-      skipped: 0,
-    };
-    for (const r of child.results) claims[r.verdict]++;
     summary.stats = child.stats;
     summary.score = child.metrics.scores.overall;
     summary.scoreLabel = child.metrics.scores.label;
-    summary.claims = claims;
+    summary.claims = countVerdicts(child.results);
     if (child.reverseChecked) summary.uncovered = child.uncovered.length;
     summary.surface = child.surface;
     if (child.truncated) summary.truncated = true;

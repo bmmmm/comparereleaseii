@@ -12,6 +12,7 @@ import {
   tokenize,
   type AnchorMatch,
   type LexicalMatch,
+  commitForSha,
 } from "./match.ts";
 import { commitSurface } from "./substance.ts";
 import { pinBumps, sameName } from "./pins.ts";
@@ -257,8 +258,7 @@ async function prefetchAnchorDiffs(
       resolvePr(n).catch(() => null),
     );
     for (const sha of resolved) {
-      const commit =
-        sha && data.commits.find((c) => sha.startsWith(c.sha) || c.sha.startsWith(sha));
+      const commit = commitForSha(data.commits, sha);
       if (commit) anchorShas.add(commit.sha);
     }
   }
@@ -297,7 +297,7 @@ async function anchorViaPr(claim: Claim, anchors: AnchorMatch, data: ReleaseData
   if (!data.resolvePr) return;
   for (const pr of claim.prNumbers.slice(0, 5)) {
     const sha = await data.resolvePr(pr);
-    const commit = sha && data.commits.find((c) => sha.startsWith(c.sha) || c.sha.startsWith(sha));
+    const commit = commitForSha(data.commits, sha);
     if (commit && !anchors.commits.includes(commit)) {
       anchors.commits.push(commit);
       anchors.viaPr.push(pr);

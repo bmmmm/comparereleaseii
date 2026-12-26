@@ -91,6 +91,11 @@ export function termWeight(term: string, codeSpans: string[]): number {
   return codeSpans.includes(term) ? 3 : 2;
 }
 
+/** The release commit a forge-resolved sha names — either side may be abbreviated. */
+export function commitForSha(commits: Commit[], sha: string | null): Commit | undefined {
+  return sha ? commits.find((c) => sha.startsWith(c.sha) || c.sha.startsWith(sha)) : undefined;
+}
+
 /** Terms that look like code identifiers — the high-signal part of a claim. */
 export function extractIdentifiers(claim: Claim): string[] {
   // Under three characters a span cannot discriminate: `!` is in nearly every
