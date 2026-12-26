@@ -1075,20 +1075,6 @@ export interface BackfillOptions {
   now?: () => Date;
 }
 
-/**
- * `watch backfill` — solve the cold start honestly: check the PAST releases
- * the state never saw, gap-free and oldest-first, so a fresh watch entry has
- * a median, drift detection and a filled author ledger after one command
- * instead of after most of a year. Deliberately its own mode: the catch-up
- * (`pickNewReleases`) prioritizes the newest releases when behind, which is
- * right for alerting and the exact opposite of backfill. No sampling — each
- * check verifies notes against its own diff, so skipped releases would leave
- * commits no checked diff covers and holes in promise resolution and the
- * author ledger; display resolution is the long view's concern, not the
- * record's. Resumable by construction (state saves after every check, checked
- * releases are never re-checked) and silent toward `--notify`: historical
- * alerts are noise, `flagged` stays in the record.
- */
 /** Does this `backfill [repo…]` selector name that entry? */
 const selects = (rc: WatchRepoConfig, sel: string): boolean =>
   sel === entryKey(rc) || sel === rc.repo || sel === rc.repoUrl;
@@ -1105,6 +1091,20 @@ function assertKnownSelectors(config: WatchConfig, only: string[]): void {
   }
 }
 
+/**
+ * `watch backfill` — solve the cold start honestly: check the PAST releases
+ * the state never saw, gap-free and oldest-first, so a fresh watch entry has
+ * a median, drift detection and a filled author ledger after one command
+ * instead of after most of a year. Deliberately its own mode: the catch-up
+ * (`pickNewReleases`) prioritizes the newest releases when behind, which is
+ * right for alerting and the exact opposite of backfill. No sampling — each
+ * check verifies notes against its own diff, so skipped releases would leave
+ * commits no checked diff covers and holes in promise resolution and the
+ * author ledger; display resolution is the long view's concern, not the
+ * record's. Resumable by construction (state saves after every check, checked
+ * releases are never re-checked) and silent toward `--notify`: historical
+ * alerts are noise, `flagged` stays in the record.
+ */
 export async function runBackfill(config: WatchConfig, opts: BackfillOptions): Promise<number> {
   // Everything an argument alone can settle is settled before the lock: a
   // misspelled scope must not be able to interrupt a running check.
