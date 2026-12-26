@@ -371,17 +371,9 @@ async function analyseOne(report: Report): Promise<ReleaseOutcome> {
     return out;
   };
   const cloneUrl = report.linkBase ?? `https://github.com/${report.repoLabel}`;
-  const clone = await cloneDirFor(cloneUrl);
+  // Only reports from the `reachable` loop get here: clone and both refs exist.
+  const clone = (await cloneDirFor(cloneUrl))!;
   const label = `${report.repoLabel}@${report.headRef}`;
-  if (!clone) return skip(label, "no cache directory");
-  // A clone that does not carry both ends of the range answers nothing, and a
-  // fetch here would make the harness depend on a network it must not need.
-  try {
-    await run("git", ["-C", clone, "rev-parse", "--verify", `${report.baseRef}^{commit}`]);
-    await run("git", ["-C", clone, "rev-parse", "--verify", `${report.headRef}^{commit}`]);
-  } catch {
-    return skip(label, "refs not in the local clone");
-  }
 
   const range = await loadLocalRange(clone, report.baseRef, report.headRef);
   if (range.commits.length > maxCommits) {
