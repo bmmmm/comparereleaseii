@@ -74,7 +74,8 @@ import { mergeCommitShas } from "../src/verify.ts";
 import { pinBumps } from "../src/pins.ts";
 import { pooled, run } from "../src/util.ts";
 import type { Claim, ClaimResult, DiffFile, Report, Verdict } from "../src/types.ts";
-import { dedupeReports, median } from "./corpus-aggregate.ts";
+import { median } from "./corpus-aggregate.ts";
+import { loadReports } from "./corpus-load.ts";
 import { writeStdoutSync } from "./stdout.ts";
 import {
   anchorsTo,
@@ -113,8 +114,8 @@ const reportsDir = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) 
  * answer. `src/` is the detector, `scripts/notes-mutations.ts` is the
  * mutations themselves, `scripts/mutate-notes.ts` decides which claims a
  * mutant strips (the omission block's choice of commit, for one),
- * `scripts/corpus-aggregate.ts` dedupes and orders the corpus that picks each
- * foreign-claim donor, and `--max-commits` moves which releases are in scope
+ * `scripts/corpus-load.ts` and `scripts/corpus-aggregate.ts` read, dedupe and
+ * order the corpus that picks each foreign-claim donor, and `--max-commits` moves which releases are in scope
  * at all.
  *
  * This is what makes resuming safe under `pnpm sweep`, which patches a
@@ -141,6 +142,7 @@ async function buildFingerprint(): Promise<string> {
     "scripts/notes-mutations.ts",
     "scripts/mutate-notes.ts",
     "scripts/corpus-aggregate.ts",
+    "scripts/corpus-load.ts",
   );
   for (const f of files.sort()) h.update(f).update(await readFile(f, "utf8"));
   h.update(`max-commits=${maxCommits}`);
@@ -237,36 +239,10 @@ if (generate) {
   judgedSettings = { ...settings, judgeMode: "auto", engine, findings: false };
 }
 
-async function findReports(root: string): Promise<string[]> {
-  const found: string[] = [];
-  async function walk(d: string): Promise<void> {
-    let entries;
-    try {
-      entries = await readdir(d, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = join(d, e.name);
-      if (e.isDirectory()) await walk(p);
-      else if (e.name.endsWith(".json")) found.push(p);
-    }
-  }
-  await walk(root);
-  return found;
-}
-
 const dir = reportsDir ?? "reports";
-const parsed: Report[] = [];
-for (const f of await findReports(dir)) {
-  try {
-    const r = JSON.parse(await readFile(f, "utf8")) as Report;
-    if (r?.repoLabel && r.headRef && r.metrics && r.baseRef) parsed.push(r);
-  } catch {
-    // an unreadable report is not a case
-  }
-}
-const reports = dedupeReports(parsed).filter((r) => !onlyRepo || r.repoLabel === onlyRepo);
+const reports = (await loadReports(dir, { needsBase: true })).reports.filter(
+  (r) => !onlyRepo || r.repoLabel === onlyRepo,
+);
 if (!reports.length) {
   console.error(
     `No usable report JSON under ${dir}. Point this at a watch home's reports directory, e.g. ~/release-watch/reports.`,

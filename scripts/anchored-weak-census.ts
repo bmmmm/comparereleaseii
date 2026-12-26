@@ -33,13 +33,12 @@
 // Reads stored reports; --bodies additionally reads commit messages from the
 // clone cache (no network, no judge — releases without a clone are counted
 // and skipped).
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { cloneDirFor } from "../src/paths.ts";
 import { loadLocalRange } from "../src/sources/local.ts";
 import { anchorMatch } from "../src/match.ts";
-import type { Commit, Report } from "../src/types.ts";
-import { claimClass, dedupeReports, judgeCalls, median } from "./corpus-aggregate.ts";
+import type { Commit } from "../src/types.ts";
+import { claimClass, judgeCalls, median } from "./corpus-aggregate.ts";
+import { loadReports } from "./corpus-load.ts";
 
 const args = process.argv.slice(2);
 const asJson = args.includes("--json");
@@ -63,35 +62,7 @@ const normTitle = (s: string): string =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-async function findReports(root: string): Promise<string[]> {
-  const found: string[] = [];
-  async function walk(d: string): Promise<void> {
-    let entries;
-    try {
-      entries = await readdir(d, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = join(d, e.name);
-      if (e.isDirectory()) await walk(p);
-      else if (e.name.endsWith(".json")) found.push(p);
-    }
-  }
-  await walk(root);
-  return found;
-}
-
-const parsed: Report[] = [];
-for (const f of await findReports(dir)) {
-  try {
-    const r = JSON.parse(await readFile(f, "utf8")) as Report;
-    if (r?.repoLabel && r.headRef && r.metrics) parsed.push(r);
-  } catch {
-    /* not a report */
-  }
-}
-const reports = dedupeReports(parsed);
+const { reports } = await loadReports(dir);
 
 interface Row {
   repo: string;

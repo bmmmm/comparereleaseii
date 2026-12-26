@@ -7,58 +7,22 @@
 // informs its operator; it does not publish compressed judgements next to
 // other people's project names (ROADMAP.md, settled 2026-07-28). The default
 // encodes that rule so a copy-paste into a public text cannot break it.
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import type { Report } from "../src/types.ts";
-import { CLAIM_CLASSES, aggregate, dedupeReports } from "./corpus-aggregate.ts";
+import { CLAIM_CLASSES, aggregate } from "./corpus-aggregate.ts";
+import { loadReports } from "./corpus-load.ts";
 
 const args = process.argv.slice(2);
 const named = args.includes("--named");
 const asJson = args.includes("--json");
 const dir = args.find((a) => !a.startsWith("--")) ?? "reports";
 
-async function findReports(root: string): Promise<string[]> {
-  const found: string[] = [];
-  async function walk(d: string): Promise<void> {
-    let entries;
-    try {
-      entries = await readdir(d, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    // Sorted: dedupeReports keeps the first read of a duplicate, so the winner
-    // must not depend on the filesystem's iteration order.
-    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = join(d, e.name);
-      if (e.isDirectory()) await walk(p);
-      else if (e.name.endsWith(".json")) found.push(p);
-    }
-  }
-  await walk(root);
-  return found;
-}
-
-const files = await findReports(dir);
-if (files.length === 0) {
+const { files, unreadable, reports: all } = await loadReports(dir);
+if (files === 0) {
   console.error(
     `No report JSON under ${dir}. Point this at a watch home's reports directory, e.g. ~/release-watch/reports.`,
   );
   process.exit(2);
 }
 
-const parsed: Report[] = [];
-let unreadable = 0;
-for (const f of files) {
-  try {
-    const r = JSON.parse(await readFile(f, "utf8")) as Report;
-    if (!r?.repoLabel || !r.headRef || !r.metrics) unreadable++;
-    else parsed.push(r);
-  } catch {
-    unreadable++;
-  }
-}
-
-const all = dedupeReports(parsed);
 const summary = aggregate(all);
 const pct = (n: number, d: number) => (d === 0 ? "—" : `${((n / d) * 100).toFixed(1)} %`);
 

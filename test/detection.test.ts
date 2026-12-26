@@ -108,7 +108,7 @@ test("the resume fingerprint covers the harness that makes the mutants", async (
     source.indexOf("return h.digest(", source.indexOf("async function buildFingerprint(")),
   );
   assert.ok(fingerprint.length, "could not read buildFingerprint");
-  const hashed = ["scripts/notes-mutations.ts", "scripts/mutate-notes.ts", "scripts/corpus-aggregate.ts"];
+  const hashed = ["scripts/notes-mutations.ts", "scripts/mutate-notes.ts", "scripts/corpus-aggregate.ts", "scripts/corpus-load.ts"];
   for (const file of hashed) {
     assert.ok(fingerprint.includes(`"${file}"`), `the resume fingerprint does not hash ${file}`);
   }

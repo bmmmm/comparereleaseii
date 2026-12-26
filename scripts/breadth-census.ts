@@ -23,16 +23,14 @@
 //
 // Reads the diffs from the clone cache; judge off throughout, so it needs no
 // key and no network.
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { analyzeRelease, type CheckSettings } from "../src/check.ts";
 import { cloneDirFor } from "../src/paths.ts";
 import { loadLocalRange, localRepoContext } from "../src/sources/local.ts";
 import { lexicalMatch } from "../src/match.ts";
 import { pinBumps, sameName } from "../src/pins.ts";
 import { renderNotes } from "./notes-mutations.ts";
-import { dedupeReports } from "./corpus-aggregate.ts";
-import type { ClaimResult, DiffFile, Report } from "../src/types.ts";
+import { loadReports } from "./corpus-load.ts";
+import type { ClaimResult, DiffFile } from "../src/types.ts";
 
 const reportsDir = process.argv[2];
 if (!reportsDir) {
@@ -40,35 +38,7 @@ if (!reportsDir) {
   process.exit(2);
 }
 
-async function findReports(d: string): Promise<string[]> {
-  const found: string[] = [];
-  async function walk(dir: string): Promise<void> {
-    let entries;
-    try {
-      entries = await readdir(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = join(dir, e.name);
-      if (e.isDirectory()) await walk(p);
-      else if (e.name.endsWith(".json")) found.push(p);
-    }
-  }
-  await walk(d);
-  return found;
-}
-
-const parsed: Report[] = [];
-for (const f of await findReports(reportsDir)) {
-  try {
-    const r = JSON.parse(await readFile(f, "utf8")) as Report;
-    if (r?.repoLabel && r.headRef && r.metrics && r.baseRef) parsed.push(r);
-  } catch {
-    /* not a report */
-  }
-}
-const reports = dedupeReports(parsed);
+const { reports } = await loadReports(reportsDir, { needsBase: true });
 
 const settings: CheckSettings = {
   judgeMode: "off",

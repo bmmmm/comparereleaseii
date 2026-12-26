@@ -27,13 +27,10 @@
 //
 //   node scripts/defaults-census.ts <reports dir>          # summary on stderr, rows as JSON on stdout
 //   node scripts/defaults-census.ts <reports dir> --md     # the summary on stdout instead
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { cloneDirFor } from "../src/paths.ts";
 import { loadLocalRange } from "../src/sources/local.ts";
 import { defaultCandidates, namedByClaims, type DefaultClass } from "../src/substance.ts";
-import type { Report } from "../src/types.ts";
-import { dedupeReports } from "./corpus-aggregate.ts";
+import { loadReports } from "./corpus-load.ts";
 
 const args = process.argv.slice(2);
 const asMarkdown = args.includes("--md");
@@ -43,35 +40,7 @@ if (!dir) {
   process.exit(2);
 }
 
-async function findReports(root: string): Promise<string[]> {
-  const found: string[] = [];
-  async function walk(d: string): Promise<void> {
-    let entries;
-    try {
-      entries = await readdir(d, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = join(d, e.name);
-      if (e.isDirectory()) await walk(p);
-      else if (e.name.endsWith(".json")) found.push(p);
-    }
-  }
-  await walk(root);
-  return found;
-}
-
-const parsed: Report[] = [];
-for (const f of await findReports(dir)) {
-  try {
-    const r = JSON.parse(await readFile(f, "utf8")) as Report;
-    if (r?.repoLabel && r.headRef && r.metrics) parsed.push(r);
-  } catch {
-    /* not a report */
-  }
-}
-const reports = dedupeReports(parsed);
+const { reports } = await loadReports(dir);
 
 interface Row {
   repo: string;
